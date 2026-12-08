@@ -13,8 +13,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from local_ai_router.cli import run_interactive
 from local_ai_router.exceptions import ConfigError, ProviderError
-from local_ai_router.models import Priority
+from local_ai_router.models import ChatMessage, Priority
 from local_ai_router.providers.config import (
     DEFAULT_PROVIDERS_CONFIG_PATH,
     load_providers_config,
@@ -50,7 +51,8 @@ class TestProvidersConfig(unittest.TestCase):
         self.assertTrue(cfg.ollama.tiers[Priority.LOW].enabled)
         self.assertFalse(cfg.ollama.tiers[Priority.MEDIUM].enabled)
         self.assertFalse(cfg.ollama.tiers[Priority.HIGH].enabled)
-        self.assertEqual(cfg.ollama.tiers[Priority.LOW].model, "qwen2.5:1.5b")
+        self.assertEqual(cfg.ollama.tiers[Priority.LOW].model, "qwen2.5:3b")
+        self.assertEqual(cfg.ollama.max_history_turns, 6)
 
     def test_rejects_invalid_base_url(self) -> None:
         raw = json.loads(DEFAULT_PROVIDERS_CONFIG_PATH.read_text(encoding="utf-8"))
@@ -76,7 +78,7 @@ class TestOllamaProvider(unittest.TestCase):
 
         def fake_urlopen(req, timeout=None):
             if req.full_url.endswith("/api/tags"):
-                payload = {"models": [{"name": "qwen2.5:1.5b"}]}
+                payload = {"models": [{"name": "qwen2.5:3b"}]}
                 return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
             if req.full_url.endswith("/api/chat"):
                 captured_requests.append(json.loads(req.data.decode("utf-8")))
@@ -104,17 +106,52 @@ class TestOllamaProvider(unittest.TestCase):
         self.assertEqual(decision.priority, Priority.LOW)
         self.assertEqual(streamed, ["Hello ", "world!"])
         self.assertEqual(response.content, "Hello world!")
-        self.assertEqual(response.model, "qwen2.5:1.5b")
+        self.assertEqual(response.model, "qwen2.5:3b")
         self.assertFalse(response.used_fallback)
         self.assertFalse(response.skipped)
         self.assertEqual(response.prompt_tokens, 24)
         self.assertEqual(response.completion_tokens, 4)
         self.assertEqual(captured_requests[0]["keep_alive"], "3m")
 
+    def test_conversation_history_persists_across_repl_turns_and_resets(self) -> None:
+        captured_messages: list[list[dict[str, str]]] = []
+
+        def fake_urlopen(req, timeout=None):
+            if req.full_url.endswith("/api/tags"):
+                return _FakeHTTPResponse(json.dumps({"models": [{"name": "qwen2.5:3b"}]}).encode("utf-8"))
+            if req.full_url.endswith("/api/chat"):
+                body = json.loads(req.data.decode("utf-8"))
+                captured_messages.append(body["messages"])
+                reply = f"reply-{len(captured_messages)}"
+                return _FakeHTTPResponse(
+                    json.dumps({"message": {"content": reply}, "done": True}).encode("utf-8")
+                )
+            raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+        provider = OllamaProvider(config=self.ollama_cfg, urlopen_fn=fake_urlopen)
+        router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
+
+        inp = io.StringIO("Hello\nFollow up question\n:reset\nFresh topic\n:quit\n")
+        out = io.StringIO()
+        err = io.StringIO()
+        code = run_interactive(router, stream=False, stdin=inp, stdout=out, stderr=err)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(len(captured_messages), 3)
+        # Turn 1: [system, user]
+        self.assertEqual(len(captured_messages[0]), 2)
+        # Turn 2: [system, user1, assistant1, user2]
+        self.assertEqual(len(captured_messages[1]), 4)
+        self.assertEqual(captured_messages[1][1], {"role": "user", "content": "Hello"})
+        self.assertEqual(captured_messages[1][2], {"role": "assistant", "content": "reply-1"})
+        # Turn 3 after :reset: [system, user3]
+        self.assertEqual(len(captured_messages[2]), 2)
+        self.assertIn("Conversation memory cleared.", out.getvalue())
+
     def test_uses_fallback_model_when_primary_not_installed(self) -> None:
         def fake_urlopen(req, timeout=None):
             if req.full_url.endswith("/api/tags"):
-                payload = {"models": [{"name": "qwen2.5:0.5b"}]}
+                payload = {"models": [{"name": "qwen2.5:1.5b"}]}
                 return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
             if req.full_url.endswith("/api/chat"):
                 payload = {
@@ -130,7 +167,7 @@ class TestOllamaProvider(unittest.TestCase):
         router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
 
         _, response = router.execute("Hello")
-        self.assertEqual(response.model, "qwen2.5:0.5b")
+        self.assertEqual(response.model, "qwen2.5:1.5b")
         self.assertTrue(response.used_fallback)
         self.assertEqual(response.content, "Quick fallback reply.")
 
@@ -155,7 +192,7 @@ class TestOllamaProvider(unittest.TestCase):
 
         with self.assertRaises(ProviderError) as ctx:
             router.execute("Hello")
-        self.assertIn("ollama pull qwen2.5:1.5b", str(ctx.exception))
+        self.assertIn("ollama pull qwen2.5:3b", str(ctx.exception))
 
     def test_helpful_error_when_ollama_server_unreachable(self) -> None:
         def offline_urlopen(req, timeout=None):

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Callable
+from typing import Callable, Sequence
 
-from local_ai_router.models import ProviderResponse, RouteTarget, RoutingDecision
+from local_ai_router.models import ChatMessage, ProviderResponse, RouteTarget, RoutingDecision
 
 TokenCallback = Callable[[str], None]
 
@@ -37,9 +37,10 @@ class RouteProvider(ABC):
         context: str,
         decision: RoutingDecision,
         *,
+        history: Sequence[ChatMessage] | None = None,
         on_token: TokenCallback | None = None,
     ) -> ProviderResponse:
-        """Generate a response for the routed context (optionally streaming tokens via on_token)."""
+        """Generate a response for the routed context (with optional history and token streaming)."""
 
 
 class LocalDryRunProvider(RouteProvider):
@@ -61,6 +62,7 @@ class LocalDryRunProvider(RouteProvider):
         context: str,
         decision: RoutingDecision,
         *,
+        history: Sequence[ChatMessage] | None = None,
         on_token: TokenCallback | None = None,
     ) -> ProviderResponse:
         return ProviderResponse(

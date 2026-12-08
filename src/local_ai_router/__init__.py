@@ -20,6 +20,7 @@ from local_ai_router.learning import (
     parse_priority_alias,
 )
 from local_ai_router.models import (
+    ChatMessage,
     ClassificationResult,
     Priority,
     ProviderResponse,
@@ -40,6 +41,7 @@ from local_ai_router.router import AIRouter
 
 __all__ = [
     "AIRouter",
+    "ChatMessage",
     "ClassificationResult",
     "ConfigError",
     "ContextAnalyzer",

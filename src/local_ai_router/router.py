@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from local_ai_router.analyzers.base import ContextAnalyzer
 from local_ai_router.analyzers.embeddings import is_fastembed_available
@@ -18,7 +18,7 @@ from local_ai_router.learning import (
     ReviewItem,
     ReviewQueue,
 )
-from local_ai_router.models import Priority, ProviderResponse, RoutingDecision
+from local_ai_router.models import ChatMessage, Priority, ProviderResponse, RoutingDecision
 from local_ai_router.providers.base import LocalDryRunProvider, RouteProvider, TokenCallback
 from local_ai_router.providers.config import load_providers_config
 from local_ai_router.providers.ollama import OllamaProvider
@@ -219,11 +219,17 @@ class AIRouter:
         self,
         context: str,
         *,
+        history: Sequence[ChatMessage] | None = None,
         on_token: TokenCallback | None = None,
     ) -> tuple[RoutingDecision, ProviderResponse]:
         """Route the context and invoke the active provider to generate a response."""
         decision = self.route(context)
-        response = self._provider.generate(context, decision, on_token=on_token)
+        response = self._provider.generate(
+            context,
+            decision,
+            history=history,
+            on_token=on_token,
+        )
         return decision, response
 
     def _should_queue_for_review(self, context: str, classification: Any) -> bool:

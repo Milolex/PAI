@@ -31,6 +31,7 @@ class OllamaConfig:
     timeout_seconds: int
     default_keep_alive: str
     tiers: dict[Priority, OllamaTierConfig]
+    max_history_turns: int = 6
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,9 @@ def load_providers_config_from_dict(
         raise ConfigError("Field 'ollama.timeout_seconds' must be an integer >= 1.")
 
     default_keep_alive = str(ollama_raw.get("default_keep_alive", "2m")).strip() or "2m"
+    max_history_turns = ollama_raw.get("max_history_turns", 6)
+    if isinstance(max_history_turns, bool) or not isinstance(max_history_turns, int) or max_history_turns < 0:
+        raise ConfigError("Field 'ollama.max_history_turns' must be an integer >= 0.")
 
     tiers_raw = _require_dict(ollama_raw.get("tiers"), "ollama.tiers")
     tiers: dict[Priority, OllamaTierConfig] = {}
@@ -132,6 +136,7 @@ def load_providers_config_from_dict(
             timeout_seconds=timeout_seconds,
             default_keep_alive=default_keep_alive,
             tiers=tiers,
+            max_history_turns=max_history_turns,
         ),
         source_path=source_path,
     )

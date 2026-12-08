@@ -6,10 +6,10 @@ import json
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from local_ai_router.exceptions import ProviderError
-from local_ai_router.models import Priority, ProviderResponse, RouteTarget, RoutingDecision
+from local_ai_router.models import ChatMessage, Priority, ProviderResponse, RouteTarget, RoutingDecision
 from local_ai_router.providers.base import RouteProvider, TokenCallback
 from local_ai_router.providers.config import OllamaConfig, OllamaTierConfig, load_providers_config
 
@@ -104,6 +104,7 @@ class OllamaProvider(RouteProvider):
         context: str,
         decision: RoutingDecision,
         *,
+        history: Sequence[ChatMessage] | None = None,
         on_token: TokenCallback | None = None,
     ) -> ProviderResponse:
         tier = self._config.tiers[decision.priority]
@@ -122,15 +123,20 @@ class OllamaProvider(RouteProvider):
         installed = self.list_installed_models(timeout=3.0)
         selected_model, used_fallback = self._resolve_model(tier, installed)
 
+        messages: list[dict[str, str]] = [{"role": "system", "content": tier.system_prompt}]
+        if history and self._config.max_history_turns > 0:
+            max_msgs = self._config.max_history_turns * 2
+            for msg in history[-max_msgs:]:
+                if msg.role in {"user", "assistant"} and msg.content.strip():
+                    messages.append({"role": msg.role, "content": msg.content})
+        messages.append({"role": "user", "content": context})
+
         stream_enabled = on_token is not None
         body = {
             "model": selected_model,
             "stream": stream_enabled,
             "keep_alive": tier.keep_alive,
-            "messages": [
-                {"role": "system", "content": tier.system_prompt},
-                {"role": "user", "content": context},
-            ],
+            "messages": messages,
             "options": {
                 "temperature": tier.temperature,
                 "num_ctx": tier.num_ctx,

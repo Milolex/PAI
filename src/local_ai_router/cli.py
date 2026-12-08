@@ -11,7 +11,7 @@ from typing import Sequence, TextIO
 
 from local_ai_router.exceptions import RouterError
 from local_ai_router.learning import parse_priority_alias
-from local_ai_router.models import Priority, ProviderResponse, RoutingDecision
+from local_ai_router.models import ChatMessage, Priority, ProviderResponse, RoutingDecision
 from local_ai_router.providers.ollama import OllamaProvider
 from local_ai_router.router import VALID_MODES, VALID_PROVIDERS, AIRouter
 
@@ -225,7 +225,8 @@ def _render_execution(
     use_color: bool,
     stream: bool,
     stdout: TextIO,
-) -> None:
+    history: Sequence[ChatMessage] | None = None,
+) -> ProviderResponse | None:
     if only_priority or router.provider.name == "dry-run":
         decision = router.route(text)
         stdout.write(
@@ -238,16 +239,16 @@ def _render_execution(
             )
             + "\n"
         )
-        return
+        return None
 
     if as_json:
-        decision, response = router.execute(text, on_token=None)
+        decision, response = router.execute(text, history=history, on_token=None)
         payload = {
             "decision": decision.to_dict(),
             "response": response.to_dict(),
         }
         stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-        return
+        return response
 
     decision = router.route(text)
     stdout.write(
@@ -273,7 +274,7 @@ def _render_execution(
             stdout.write(chunk)
             stdout.flush()
 
-        response = router.provider.generate(text, decision, on_token=_on_token)
+        response = router.provider.generate(text, decision, history=history, on_token=_on_token)
         if response.skipped:
             stdout.write(f"\n{response.content}\n")
         elif started_stream:
@@ -281,12 +282,13 @@ def _render_execution(
         elif response.content:
             stdout.write(f"\nResponse  :\n{response.content}\n{_format_response_footer(response)}\n")
     else:
-        response = router.provider.generate(text, decision, on_token=None)
+        response = router.provider.generate(text, decision, history=history, on_token=None)
         if response.skipped:
             stdout.write(f"\n{response.content}\n")
         else:
             stdout.write(f"\nResponse  :\n{response.content}\n{_format_response_footer(response)}\n")
     stdout.flush()
+    return response
 
 
 def run_interactive(
@@ -317,11 +319,17 @@ def run_interactive(
         )
 
     stdout.write(
-        "Commands: :teach low|medium|high, :review, :stats, :models, :multi, :verbose, :json, :config, :help, :quit\n\n"
+        "Commands: :teach low|medium|high, :review, :stats, :models, :reset, :multi, :verbose, :json, :config, :help, :quit\n\n"
     )
     stdout.flush()
 
     last_context: str | None = None
+    history: list[ChatMessage] = []
+    max_history_turns = (
+        router.provider.config.max_history_turns
+        if isinstance(router.provider, OllamaProvider)
+        else 6
+    )
 
     while True:
         try:
@@ -349,6 +357,7 @@ def run_interactive(
                 "  :review                       -> review uncertain items captured automatically\n"
                 "  :stats                        -> show learned memory and review queue stats\n"
                 "  :models                       -> show Ollama status, installed models, and tier mapping\n"
+                "  :reset                        -> clear conversation memory for a fresh topic\n"
                 "  :multi                        -> multiline input mode (finish with END)\n"
                 "  :verbose                      -> toggle detailed signals and metrics\n"
                 "  :json                         -> toggle JSON output format\n"
@@ -373,6 +382,11 @@ def run_interactive(
             continue
         if lower == ":models":
             stdout.write(_format_models(router) + "\n\n")
+            stdout.flush()
+            continue
+        if lower in {":reset", ":clear"}:
+            history.clear()
+            stdout.write("Conversation memory cleared.\n\n")
             stdout.flush()
             continue
         if lower == ":review":
@@ -415,7 +429,7 @@ def run_interactive(
             text = _read_multiline(stdin, stdout)
 
         try:
-            _render_execution(
+            response = _render_execution(
                 router,
                 text,
                 verbose=verbose,
@@ -424,8 +438,20 @@ def run_interactive(
                 use_color=use_color,
                 stream=stream,
                 stdout=stdout,
+                history=history,
             )
             last_context = text
+            if (
+                response is not None
+                and not response.skipped
+                and response.content
+                and max_history_turns > 0
+            ):
+                history.append(ChatMessage(role="user", content=text))
+                history.append(ChatMessage(role="assistant", content=response.content))
+                max_msgs = max_history_turns * 2
+                if len(history) > max_msgs:
+                    del history[: len(history) - max_msgs]
             if router.last_queued_for_review and not as_json:
                 stdout.write(
                     "  [Active Learning] Low confidence -> queued for review (:review) or teach now with `:teach low|medium|high`.\n"

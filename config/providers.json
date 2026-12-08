@@ -5,18 +5,20 @@
     "base_url": "http://127.0.0.1:11434",
     "timeout_seconds": 90,
     "default_keep_alive": "2m",
+    "max_history_turns": 6,
     "tiers": {
       "LOW PRIORITY": {
         "enabled": true,
-        "model": "qwen2.5:1.5b",
+        "model": "qwen2.5:3b",
         "fallback_models": [
+          "qwen2.5:1.5b",
           "qwen2.5:0.5b"
         ],
         "keep_alive": "3m",
-        "temperature": 0.2,
-        "num_ctx": 2048,
+        "temperature": 0.3,
+        "num_ctx": 3072,
         "max_tokens": 512,
-        "system_prompt": "You are PAI (Personal Artificial Intelligence), a fast and accurate local assistant for a software developer. Reply in the same language as the user (Spanish or English). Keep answers concise, direct, and factual. Never invent facts, APIs, or versions you are not sure about—say when you do not know."
+        "system_prompt": "You are PAI (Personal Artificial Intelligence), a fast, natural, and reliable local assistant for a software developer. Always reply in the same language as the user (Spanish or English). Follow the user's exact intent and conversation context carefully. Keep answers concise and helpful. Never invent facts, details, or assumptions not provided by the user—if something is unclear, ask briefly or state you do not know."
       },
       "MEDIUM PRIORITY": {
         "enabled": false,
@@ -37,7 +39,7 @@
         "fallback_models": [
           "qwen2.5:7b",
           "qwen2.5-coder:3b",
-          "qwen2.5:1.5b"
+          "qwen2.5:3b"
         ],
         "keep_alive": "90s",
         "temperature": 0.25,

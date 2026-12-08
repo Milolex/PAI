@@ -84,18 +84,20 @@ Interactive commands:
 - `:teach low|medium|high [optional text]` — hot-learn the last analyzed prompt (or custom text; Spanish aliases `baja|media|alta` also work).
 - `:review` — review uncertain prompts captured by Active Learning (`1=LOW`, `2=MEDIUM`, `3=HIGH`, `d=Dismiss`, `s=Skip`).
 - `:stats` — show learned memory counts and pending review queue size.
+- `:models` — inspect local Ollama server status, installed models, and tier mapping.
+- `:reset` — clear sliding conversation memory when switching topics.
 - `:multi` — multiline input mode (type `END` on a new line to submit).
 - `:verbose` / `:json` / `:config` / `:help` / `:quit`.
 
 ### Local LLM Responses via Native Ollama (Tier `LOW PRIORITY`)
 ```bash
-# 1. Install Ollama natively on macOS (https://ollama.com/download) and pull the lightweight model
-ollama pull qwen2.5:1.5b
+# 1. Install Ollama natively on macOS (https://ollama.com/download) and pull the LOW tier model
+ollama pull qwen2.5:3b
 
 # 2. Verify Ollama connection and tier mapping
 .venv/bin/python main.py --provider ollama --models
 
-# 3. Start interactive mode with live token streaming for LOW PRIORITY prompts
+# 3. Start interactive mode with conversation memory and live streaming
 .venv/bin/python main.py --provider ollama -v
 ```
 
