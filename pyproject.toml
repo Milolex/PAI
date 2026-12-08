@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-ai-router"
+version = "0.2.0"
+description = "Enrutador de IA 100% local, híbrido (heurística + embeddings ONNX), ligero y extensible."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+semantic = [
+    "fastembed>=0.3.0",
+]
+
+[project.scripts]
+ai-router = "local_ai_router.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

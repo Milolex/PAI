@@ -1,0 +1,102 @@
+[
+  {
+    "id": "saludo_simple",
+    "expected": "BAJA PRIORIDAD",
+    "prompt": "hola"
+  },
+  {
+    "id": "pregunta_factual_capital",
+    "expected": "BAJA PRIORIDAD",
+    "prompt": "¿Cuál es la capital de Australia y en qué año se fundó como capital federal?"
+  },
+  {
+    "id": "formato_lista_markdown",
+    "expected": "BAJA PRIORIDAD",
+    "prompt": "Convierte esta lista separada por comas en una lista numerada en Markdown: manzana, pera, plátano, uva, naranja."
+  },
+  {
+    "id": "correccion_ortografica",
+    "expected": "BAJA PRIORIDAD",
+    "prompt": "Corrige únicamente los errores de ortografía y puntuación de esta oración sin cambiar las palabras: 'el proximo miercoles ire a la reunion aunqe llueva mucho'"
+  },
+  {
+    "id": "nombres_usuario_aleatorios",
+    "expected": "BAJA PRIORIDAD",
+    "prompt": "Dame 5 nombres de usuario aleatorios que combinen un color y un animal en español"
+  },
+  {
+    "id": "extraccion_json",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Extracción y formato: Extrae los nombres de personas y las fechas de este texto y devuélvelos en formato JSON: 'El 14 de marzo de 2024, Sofía Gómez firmó el contrato junto a Carlos Ruiz en Madrid'"
+  },
+  {
+    "id": "traduccion_tono_comercial",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Traducción con adaptación de tono: Traduce este correo al inglés profesional y formal, suavizando el reclamo para mantener una buena relación comercial: 'Necesitamos que arreglen el fallo del servidor hoy mismo porque nos está haciendo perder dinero'"
+  },
+  {
+    "id": "comparativa_sql_nosql",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Compara las bases de datos SQL y NoSQL en una tabla con 4 criterios: escalabilidad, esquema, consistencia y casos de uso ideales"
+  },
+  {
+    "id": "bug_simple_python",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Encuentra el error lógico en esta función de Python que debería devolver solo los números pares de una lista y corrígelo: def filtrar_pares(nums): return [n for n in nums if n % 2 == 1]"
+  },
+  {
+    "id": "codigo_error_apex",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "ERR-1002: Unable to find item ID for item \"P10_MI_ITEM\" in application \"100\"."
+  },
+  {
+    "id": "consulta_sql_top_clientes",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Escribe una consulta SQL para obtener los 3 clientes que más dinero han gastado en los últimos 30 días, teniendo dos tablas: clientes (id, nombre) y pedidos (id, cliente_id, total, fecha)"
+  },
+  {
+    "id": "triage_soporte_3_puntos",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Lee este fragmento de soporte técnico e identifica: 1) el problema principal, 2) qué ya intentó el usuario y 3) qué información falta pedirle: 'Hola, desde que actualicé la app ayer no me deja subir facturas en PDF. Ya probé reiniciar el teléfono y borrar caché, pero sigue igual'"
+  },
+  {
+    "id": "explicacion_api_analogia",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Explica qué es una API REST y cómo funciona el método POST usando la analogía de un restaurante, en no más de 120 palabras"
+  },
+  {
+    "id": "regex_contrasena_explicada",
+    "expected": "MEDIANA PRIORIDAD",
+    "prompt": "Crea una expresión regular que valide contraseñas que tengan entre 8 y 16 caracteres, al menos una mayúscula, un número y un carácter especial (@#$%&*), y explica brevemente cada parte."
+  },
+  {
+    "id": "analisis_financiero_multipaso",
+    "expected": "ALTA PRIORIDAD",
+    "prompt": "Análisis financiero y matemático multi-paso: Una empresa tiene costos fijos mensuales de $45,000 USD. Vende un producto a $120 USD con un costo variable unitario de $75 USD. Si planea reducir el precio un 10% el próximo trimestre para aumentar el volumen de ventas, ¿cuántas unidades adicionales debe vender respecto a su punto de equilibrio actual para generar una utilidad neta de $30,000 USD mensuales?"
+  },
+  {
+    "id": "acertijo_logico_einstein",
+    "expected": "ALTA PRIORIDAD",
+    "prompt": "Cinco casas de distintos colores están en fila. El británico vive en la casa roja. El sueco tiene perros. El danés toma té. La casa verde está inmediatamente a la izquierda de la blanca. El dueño de la casa verde toma café. Si el dueño de la casa amarilla fuma Dunhill y el que vive en el centro toma leche, ¿quién tiene un pez como mascota? Explica tu deducción paso a paso"
+  },
+  {
+    "id": "arquitectura_5m_usuarios",
+    "expected": "ALTA PRIORIDAD",
+    "prompt": "Diseña la arquitectura de alto nivel para un sistema de notificaciones en tiempo real capaz de soportar 5 millones de usuarios concurrentes con entrega garantizada (at-least-once). Detalla el stack tecnológico, manejo de colas, tolerancia a fallos y posibles cuellos de botella"
+  },
+  {
+    "id": "demostracion_halting_problem",
+    "expected": "ALTA PRIORIDAD",
+    "prompt": "Demuestra por qué el problema de la parada (Halting Problem) es indecidible utilizando un argumento de diagonalización o reducción al absurdo"
+  },
+  {
+    "id": "rate_limit_concurrencia_batching",
+    "expected": "ALTA PRIORIDAD",
+    "prompt": "Tienes un proceso en Python que descarga 10,000 archivos JSON desde una API con límite de 50 peticiones por segundo (rate limit), los valida contra un esquema y los inserta en PostgreSQL. Diseña la estrategia de concurrencia, manejo de reintentos con exponential backoff y batching en base de datos para minimizar el tiempo total sin ser bloqueado."
+  },
+  {
+    "id": "calendario_turnos_restricciones",
+    "expected": "ALTA PRIORIDAD",
+    "prompt": "Organiza un calendario de turnos de 7 días para 4 empleados (Ana, Luis, Marta, Pedro) cubriendo turnos de mañana y tarde (1 persona por turno). Reglas: nadie puede trabajar dos turnos seguidos, Ana no trabaja fines de semana, Luis y Marta no pueden trabajar el mismo día, y todos deben hacer al menos 3 turnos en la semana"
+  }
+]

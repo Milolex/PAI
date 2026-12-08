@@ -1,0 +1,15 @@
+.git/
+.github/
+.venv/
+venv/
+.cache/
+.vscode/
+.idea/
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+.DS_Store
+.env
+.env.*
+config/learned_examples.json

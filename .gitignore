@@ -1,0 +1,36 @@
+# Entornos virtuales y compilación Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Caché local del modelo ONNX, índices y cola de revisión
+.cache/
+
+# Memoria aprendida personal del usuario (evita exponer prompts privados en GitHub)
+config/learned_examples.json
+
+# Secretos y variables de entorno (seguridad para futuras integraciones)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.secret
+
+# Archivos temporales, logs y sistema operativo
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+
+# Configuración local del editor
+.vscode/
+.idea/
