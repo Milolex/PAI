@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-ai-router"
-version = "0.2.0"
-description = "Enrutador de IA 100% local, híbrido (heurística + embeddings ONNX), ligero y extensible."
+version = "0.3.0"
+description = "100% local, offline, open-source hybrid AI router (heuristics + ONNX embeddings + active learning) — core foundation of PAI."
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []

@@ -1,4 +1,4 @@
-# Entornos virtuales y compilación Python
+# Python virtual environments and build artifacts
 .venv/
 venv/
 __pycache__/
@@ -11,13 +11,13 @@ build/
 .mypy_cache/
 .ruff_cache/
 
-# Caché local del modelo ONNX, índices y cola de revisión
+# Local ONNX model cache, precomputed index, and active learning queue
 .cache/
 
-# Memoria aprendida personal del usuario (evita exponer prompts privados en GitHub)
+# User's private learned examples (kept local to avoid leaking personal prompts)
 config/learned_examples.json
 
-# Secretos y variables de entorno (seguridad para futuras integraciones)
+# Secrets and environment variables
 .env
 .env.*
 !.env.example
@@ -25,12 +25,12 @@ config/learned_examples.json
 *.key
 *.secret
 
-# Archivos temporales, logs y sistema operativo
+# Temporary files, logs, and OS metadata
 *.tmp
 *.log
 .DS_Store
 Thumbs.db
 
-# Configuración local del editor
+# Local editor settings
 .vscode/
 .idea/

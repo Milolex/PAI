@@ -1,50 +1,59 @@
 # PAI — Local AI Router
 
+[![CI](https://github.com/Milolex/PAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Milolex/PAI/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](pyproject.toml)
+
 > Building a 100% local, private, open-source Personal Artificial Intelligence (PAI), designed to evolve and learn alongside its user.
 
-Módulo inicial de **PAI**: un enrutador de IA **100 % local, offline y open source**, ligero y extensible. Clasifica cualquier contexto por complejidad y urgencia en `BAJA PRIORIDAD`, `MEDIANA PRIORIDAD` o `ALTA PRIORIDAD` en **~15–30 ms en CPU** — sin GPU, sin PyTorch y sin depender de APIs externas.
+This repository currently implements the **core local routing engine** of **PAI**: a lightweight, offline, open-source AI router that analyzes incoming context by complexity and urgency and classifies it into `BAJA PRIORIDAD` (Low), `MEDIANA PRIORIDAD` (Medium), or `ALTA PRIORIDAD` (High) in **~15–30 ms on a standard home CPU** — with no GPU, no PyTorch, and no external cloud APIs.
 
-## Características principales
+---
 
-- **Arquitectura híbrida en 2 capas:**
-  - **Capa 1 — Heurística (`< 1 ms`):** normalización Unicode, detección de código no trivial, trazas de error, códigos `ERR-/ORA-`, razonamiento cuantitativo y deducción multi-restricción.
-  - **Capa 2 — Semántica ONNX (`~15 ms` en CPU):** embeddings multilingües locales (`paraphrase-multilingual-MiniLM-L12-v2`, 384d, Apache 2.0) con carga `offline-first` y caché de índice en disco.
-- **Aprendizaje incremental seguro (Active Learning):**
-  - Feedback en caliente (`:teach`) con deduplicación semántica (`coseno >= 0.94`) y límite FIFO por clase.
-  - Cola automática de revisión (`:review`) para casos con baja confianza (`< 70 %`) o baja similitud (`< 0.38`).
-  - Memoria aprendida almacenada por separado (`config/learned_examples.json`, ignorada en Git para proteger tus prompts privados).
-- **Desacoplado para crecer:** contratos `ContextAnalyzer`, `EmbeddingBackend` y `RouteProvider` listos para conectar LLMs locales (Ollama), RAG local o proveedores externos.
+## Key Features
 
-## Estructura del proyecto
+- **Two-Layer Hybrid Architecture:**
+  - **Layer 1 — Deterministic Heuristic Engine (`< 1 ms`):** Unicode NFKD normalization, non-trivial code detection, stack trace & structured error code (`ERR-`/`ORA-`) matching, multi-step quantitative/financial reasoning detection, and multi-constraint deductive reasoning detection.
+  - **Layer 2 — Local ONNX Semantic Classifier (`~15 ms` on CPU):** Multilingual 384-dim embeddings (`paraphrase-multilingual-MiniLM-L12-v2`, Apache 2.0) running 100% offline-first via `fastembed` + `onnxruntime` with SHA-256 disk index caching.
+- **Safe Incremental Learning (Active Learning):**
+  - **Hot updates (`:teach`):** Embeds only the single new example (`~15 ms`) and updates the in-memory index and class centroid immediately without restarting.
+  - **Anti-drift guardrails:** Semantic cosine deduplication (`>= 0.94`), bounded FIFO memory (`200` examples per priority), atomic file writes, and strict separation between base examples (`config/semantic_examples.json`) and private learned memory (`config/learned_examples.json`, gitignored).
+  - **Automatic uncertainty capture (`:review`):** Prompts with low confidence (`< 70%`) or low similarity (`< 0.38`) are automatically queued in `.cache/review_queue.jsonl` for fast human validation.
+- **Extensible by Design:** Clean `ContextAnalyzer`, `EmbeddingBackend`, and `RouteProvider` abstractions ready for local LLMs (e.g., Ollama), local RAG, tools, or future AI providers.
+
+---
+
+## Project Structure
 
 ```text
-local-ai-router/
-├── .github/workflows/ci.yml        # CI automático (Python 3.9, 3.11, 3.12)
+PAI/
+├── .github/workflows/ci.yml          # Automated CI matrix (Python 3.10–3.13)
 ├── benchmarks/
-│   ├── cases.json                  # 20 casos generales
-│   ├── adversarial_cases.json      # 12 casos trampa / adversariales
-│   └── eval_suite.py               # Evaluador reproducible (--all)
+│   ├── cases.json                    # 20 general evaluation prompts
+│   ├── adversarial_cases.json        # 12 adversarial / edge-case prompts
+│   └── eval_suite.py                 # Reproducible offline benchmark runner
 ├── config/
-│   ├── rules.json                  # Umbrales, pesos y rutas configurables
-│   ├── semantic_examples.json      # Ejemplos semánticos base
-│   └── learned_examples.example.json
+│   ├── rules.json                    # Thresholds, structural weights, rules & local tiers
+│   ├── semantic_examples.json        # Multilingual base reference examples
+│   └── learned_examples.example.json # Schema template for private learned memory
 ├── src/local_ai_router/
-│   ├── analyzers/                  # base, embeddings, heuristic, semantic, hybrid
-│   ├── providers/                  # RouteProvider + LocalDryRunProvider
-│   ├── cli.py                      # CLI + consola interactiva (REPL)
-│   ├── config.py                   # Carga y validación estricta de configuración
-│   ├── exceptions.py               # Excepciones de dominio
-│   ├── learning.py                 # LearningStore + ReviewQueue (escritura atómica)
-│   ├── models.py                   # Dataclasses inmutables y Enum Priority
-│   └── router.py                   # Orquestador AIRouter
-├── tests/                          # 37 pruebas unitarias e integración
-├── Dockerfile                      # Contenedor ligero no-root (CPU)
-├── docker-compose.yml
+│   ├── analyzers/                    # base, embeddings, heuristic, semantic, hybrid
+│   ├── providers/                    # RouteProvider ABC + LocalDryRunProvider
+│   ├── cli.py                        # CLI + interactive console (REPL)
+│   ├── config.py                     # Strict JSON configuration loader & validator
+│   ├── exceptions.py                 # Domain exceptions
+│   ├── learning.py                   # LearningStore & ReviewQueue (atomic persistence)
+│   ├── models.py                     # Immutable dataclasses & Priority enum
+│   └── router.py                     # AIRouter orchestrator
+├── tests/                            # 37 unit & integration tests
+├── LICENSE
 ├── main.py
 └── pyproject.toml
 ```
 
-## Instalación rápida
+---
+
+## Quick Start
 
 ```bash
 git clone https://github.com/Milolex/PAI.git
@@ -53,57 +62,71 @@ cd PAI
 python3 -m venv .venv
 source .venv/bin/activate
 
-# Modo completo (Heurística + Embeddings ONNX locales)
+# Full hybrid mode (Heuristics + local ONNX embeddings)
 pip install -e ".[semantic]"
 
-# (Opcional) Modo ultra-ligero sin dependencias externas (solo Heurística)
+# Optional ultra-lightweight mode (zero external dependencies, heuristic-only)
 pip install -e .
 ```
 
-> La primera vez que ejecutes el modo híbrido/semántico se descargará una sola vez el modelo ONNX (`~220 MB`) en `.cache/models/`. A partir de ahí opera **100 % offline**.
+> On the first hybrid/semantic run, the compact multilingual ONNX model (`~220 MB`) is downloaded once into `.cache/models/`. Every run after that operates **100% offline**.
 
-## Uso en consola
+---
 
-### Modo interactivo (recomendado)
+## Console Usage
+
+### Interactive Mode (Recommended)
 ```bash
 .venv/bin/python main.py -v
 ```
-Comandos disponibles dentro de la sesión:
-- `:teach baja|media|alta [texto]` — enseña en caliente el último contexto o el texto indicado.
-- `:review` — revisa casos dudosos capturados automáticamente (`1=BAJA`, `2=MEDIANA`, `3=ALTA`, `d=Descartar`, `s=Saltar`).
-- `:stats` — muestra estadísticas de memoria aprendida y cola de revisión.
-- `:multi` — entrada multilínea hasta escribir `END`.
+
+Interactive commands:
+- `:teach baja|media|alta [optional text]` — hot-learn the last analyzed prompt (or custom text).
+- `:review` — review uncertain prompts captured by Active Learning (`1=LOW`, `2=MEDIUM`, `3=HIGH`, `d=Dismiss`, `s=Skip`).
+- `:stats` — show learned memory counts and pending review queue size.
+- `:multi` — multiline input mode (type `END` on a new line to submit).
 - `:verbose` / `:json` / `:config` / `:help` / `:quit`.
 
-### Comandos directos (CLI)
+### Direct CLI Commands
 ```bash
-.venv/bin/python main.py -v "Tu contexto aquí"
-.venv/bin/python main.py --json "Tu contexto aquí"
-.venv/bin/python main.py --only-priority --no-auto-review "Hola"
-.venv/bin/python main.py --mode heuristic -v "Tu contexto aquí"
-.venv/bin/python main.py --teach alta "Ejemplo propio de alta prioridad"
+.venv/bin/python main.py -v "Your context here"
+.venv/bin/python main.py --json "Your context here"
+.venv/bin/python main.py --only-priority --no-auto-review "Hello"
+.venv/bin/python main.py --mode heuristic -v "Your context here"
+.venv/bin/python main.py --file prompt.txt -v
+.venv/bin/python main.py --teach alta "Your custom high-priority example"
 .venv/bin/python main.py --review
 .venv/bin/python main.py --stats
 ```
 
-## Pruebas y Benchmarks
+---
+
+## Testing & Benchmarks
 
 ```bash
-# Suite unitaria e integración (37 pruebas, sin descarga de modelos)
+# Unit & integration test suite (37 tests, no model downloads required)
 .venv/bin/python -m unittest discover -s tests -v
 
-# Benchmark completo offline (32 casos: 20 generales + 12 adversariales)
+# General offline benchmark (20 cases)
+.venv/bin/python benchmarks/eval_suite.py
+
+# Adversarial edge-case benchmark (12 cases)
+.venv/bin/python benchmarks/eval_suite.py --adversarial
+
+# Complete benchmark (32 cases)
 .venv/bin/python benchmarks/eval_suite.py --all
 ```
 
-## Docker (opcional)
+---
 
-```bash
-docker compose run --rm ai-router
-```
+## Roadmap
 
-> **Nota para macOS (Apple Silicon):** para desarrollo diario en Macs de 8 GB de RAM se recomienda ejecutar en `.venv` nativo (y Ollama nativo en fases futuras) para aprovechar el hardware directamente sin el consumo de memoria de la VM de Docker.
+1. **Local LLM Provider (`OllamaProvider`):** connect local models sized for home hardware (e.g., 8 GB RAM Macs) mapped by priority tier (`BAJA` → lightweight fast model, `MEDIANA` → balanced model, `ALTA` → higher-reasoning model).
+2. **Local RAG:** index personal documents (PDF/Markdown/notes) reusing the existing local ONNX embedding engine.
+3. **Local Tools & HTTP Service:** expose the router and local assistant over `localhost` with structured local observability.
 
-## Licencia
+---
 
-Distribuido bajo licencia [MIT](LICENSE).
+## License
+
+Released under the [MIT License](LICENSE).
