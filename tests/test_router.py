@@ -1,4 +1,4 @@
-"""Pruebas unitarias para el orquestador AIRouter."""
+"""Unit tests for the AIRouter orchestrator."""
 
 from __future__ import annotations
 
@@ -32,30 +32,30 @@ class _StubHighAnalyzer(ContextAnalyzer):
 
 class TestAIRouter(unittest.TestCase):
     def test_routes_priorities_to_local_tiers(self) -> None:
-        router = AIRouter(mode="heuristic")
+        router = AIRouter(mode="heuristic", auto_capture_uncertain=False)
 
-        low = router.route("Hola, gracias")
+        low = router.route("Hello, thanks")
         self.assertEqual(low.priority, Priority.LOW)
         self.assertEqual(low.target.route_id, "local-tier-1")
         self.assertEqual(low.provider_status, "disconnected (local-only)")
 
-        medium = router.route("Resume y compara estos dos enfoques técnicos.")
+        medium = router.route("Compare and summarize these two technical approaches.")
         self.assertEqual(medium.priority, Priority.MEDIUM)
         self.assertEqual(medium.target.route_id, "local-tier-2")
 
-        high = router.route("Incidente crítico en producción: servicio caído con error 500.")
+        high = router.route("Critical production incident: service outage with error 500.")
         self.assertEqual(high.priority, Priority.HIGH)
         self.assertEqual(high.target.route_id, "local-tier-3")
 
     def test_supports_custom_analyzer_injection(self) -> None:
-        router = AIRouter(analyzer=_StubHighAnalyzer())
-        decision = router.route("Hola")
+        router = AIRouter(analyzer=_StubHighAnalyzer(), auto_capture_uncertain=False)
+        decision = router.route("Hello")
         self.assertEqual(decision.priority, Priority.HIGH)
         self.assertEqual(decision.classification.analyzer_name, "stub-high")
 
     def test_rejects_invalid_mode(self) -> None:
         with self.assertRaises(ConfigError):
-            AIRouter(mode="invalido")
+            AIRouter(mode="invalid-mode")
 
 
 if __name__ == "__main__":

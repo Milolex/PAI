@@ -5,7 +5,7 @@
   "centroid_weight": 0.3,
   "temperature": 0.06,
   "examples": {
-    "BAJA PRIORIDAD": [
+    "LOW PRIORITY": [
       "Hola, ¿cómo estás hoy?",
       "Buenos días, gracias por tu ayuda.",
       "¿Qué significa la sigla HTTP?",
@@ -31,7 +31,7 @@
       "¿Cuál es la salida de este código básico de 1 línea en Python?",
       "What does print(2 + 2) output in Python?"
     ],
-    "MEDIANA PRIORIDAD": [
+    "MEDIUM PRIORITY": [
       "Resume este artículo en cinco puntos clave para compartir con el equipo.",
       "Compara PostgreSQL y MySQL en una tabla con ventajas, desventajas y casos de uso.",
       "Redacta un correo profesional para solicitar una extensión de plazo a un cliente.",
@@ -57,7 +57,7 @@
       "Rewrite this complaint email into polite, diplomatic English for a key client.",
       "Find and fix the logic bug in this short Python function."
     ],
-    "ALTA PRIORIDAD": [
+    "HIGH PRIORITY": [
       "Diseña una arquitectura de microservicios con alta disponibilidad, replicación multirregión y tolerancia a fallos.",
       "Diseña la arquitectura de un sistema de notificaciones en tiempo real para millones de usuarios concurrentes con entrega garantizada y manejo de colas.",
       "El sistema de pagos empezó a fallar para todos los clientes cuando aumentó el tráfico y estamos perdiendo transacciones.",

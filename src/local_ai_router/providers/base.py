@@ -1,4 +1,4 @@
-"""Contrato para futuros proveedores de IA y adaptador local desconectado."""
+"""Provider contract for future AI backends and disconnected local dry-run adapter."""
 
 from __future__ import annotations
 
@@ -8,20 +8,20 @@ from local_ai_router.models import RouteTarget
 
 
 class RouteProvider(ABC):
-    """Interfaz para conectar proveedores reales más adelante (OpenAI, Gemini, Ollama, etc.)."""
+    """Interface for plugging real AI providers later (Ollama, Gemini, OpenAI, Anthropic, etc.)."""
 
     @property
     @abstractmethod
     def status(self) -> str:
-        """Descripción del estado de conexión del proveedor."""
+        """Human-readable connection status of the provider."""
 
     @abstractmethod
     def prepare_dispatch(self, context: str, target: RouteTarget) -> str:
-        """Prepara o valida el envío hacia una ruta (sin side-effects externos en modo local)."""
+        """Prepare or validate routing dispatch (no external side-effects in local-only mode)."""
 
 
 class LocalDryRunProvider(RouteProvider):
-    """Proveedor nulo 100% local: no realiza llamadas de red ni conecta APIs externas."""
+    """100% local no-op provider: makes no network calls and connects to no external APIs."""
 
     @property
     def status(self) -> str:

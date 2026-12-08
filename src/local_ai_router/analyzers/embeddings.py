@@ -1,4 +1,4 @@
-"""Backends de embeddings locales (100% open source, CPU-first vía ONNX)."""
+"""Local embedding backends (100% open-source, CPU-first via ONNX)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[3] / ".cache" / "models"
 
 
 def l2_normalize(vector: Sequence[float]) -> list[float]:
-    """Normaliza un vector con norma L2 para que el producto punto sea similitud coseno."""
+    """L2-normalize a vector so dot product equals cosine similarity."""
     norm = math.sqrt(sum(v * v for v in vector))
     if norm <= 1e-12:
         return [0.0 for _ in vector]
@@ -23,12 +23,12 @@ def l2_normalize(vector: Sequence[float]) -> list[float]:
 
 
 def dot_product(a: Sequence[float], b: Sequence[float]) -> float:
-    """Producto punto entre dos vectores de igual dimensión."""
+    """Compute dot product between two equal-length vectors."""
     return sum(x * y for x, y in zip(a, b))
 
 
 def is_fastembed_available() -> bool:
-    """Verifica si el backend opcional fastembed está disponible en el entorno actual."""
+    """Return True if optional fastembed dependency is installed in this interpreter."""
     try:
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*OpenSSL.*")
@@ -39,20 +39,20 @@ def is_fastembed_available() -> bool:
 
 
 class EmbeddingBackend(ABC):
-    """Contrato para generar embeddings vectoriales locales."""
+    """Contract for generating local vector embeddings."""
 
     @property
     @abstractmethod
     def model_name(self) -> str:
-        """Nombre del modelo de embeddings."""
+        """Identifier of the embedding model."""
 
     @abstractmethod
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """Convierte una lista de textos en vectores L2-normalizados."""
+        """Encode texts into L2-normalized embedding vectors."""
 
 
 class FastEmbedBackend(EmbeddingBackend):
-    """Backend ONNX 100% local y open source basado en FastEmbed (Apache 2.0)."""
+    """100% local, open-source ONNX backend powered by FastEmbed (Apache 2.0)."""
 
     def __init__(
         self,
@@ -84,8 +84,8 @@ class FastEmbedBackend(EmbeddingBackend):
                 from fastembed import TextEmbedding
         except ImportError as exc:
             raise RouterError(
-                "El modo semántico/híbrido requiere 'fastembed'. "
-                "Ejecuta con `.venv/bin/python main.py` o instala `pip install fastembed`."
+                "Semantic/hybrid mode requires 'fastembed'. "
+                "Run with `.venv/bin/python main.py` or install via `pip install fastembed`."
             ) from exc
 
         self._cache_dir.mkdir(parents=True, exist_ok=True)
@@ -93,7 +93,7 @@ class FastEmbedBackend(EmbeddingBackend):
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", category=UserWarning)
                 try:
-                    # 100% offline primero: evita peticiones a red cuando el modelo ya está en caché.
+                    # Offline-first: avoid network requests when model files are already cached.
                     self._model = TextEmbedding(
                         model_name=self._model_name,
                         cache_dir=str(self._cache_dir),
@@ -101,7 +101,7 @@ class FastEmbedBackend(EmbeddingBackend):
                         local_files_only=True,
                     )
                 except Exception:
-                    # Primera ejecución: descarga una sola vez al caché local.
+                    # First-time setup: download model weights once into local cache.
                     self._model = TextEmbedding(
                         model_name=self._model_name,
                         cache_dir=str(self._cache_dir),
@@ -110,7 +110,7 @@ class FastEmbedBackend(EmbeddingBackend):
                     )
         except Exception as exc:
             raise RouterError(
-                f"No se pudo inicializar el modelo ONNX '{self._model_name}': {exc}"
+                f"Failed to initialize ONNX model '{self._model_name}': {exc}"
             ) from exc
         return self._model
 

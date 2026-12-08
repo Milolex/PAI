@@ -3,8 +3,8 @@
   "max_per_priority": 200,
   "dedup_threshold": 0.94,
   "examples": {
-    "BAJA PRIORIDAD": [],
-    "MEDIANA PRIORIDAD": [],
-    "ALTA PRIORIDAD": []
+    "LOW PRIORITY": [],
+    "MEDIUM PRIORITY": [],
+    "HIGH PRIORITY": []
   }
 }

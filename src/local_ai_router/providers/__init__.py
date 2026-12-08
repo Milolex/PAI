@@ -1,4 +1,4 @@
-"""Adaptadores de proveedores (desconectados por defecto en modo local)."""
+"""Route provider adapters (disconnected local-only dry-run by default)."""
 
 from local_ai_router.providers.base import LocalDryRunProvider, RouteProvider
 

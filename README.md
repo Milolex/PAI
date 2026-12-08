@@ -6,7 +6,7 @@
 
 > Building a 100% local, private, open-source Personal Artificial Intelligence (PAI), designed to evolve and learn alongside its user.
 
-This repository currently implements the **core local routing engine** of **PAI**: a lightweight, offline, open-source AI router that analyzes incoming context by complexity and urgency and classifies it into `BAJA PRIORIDAD` (Low), `MEDIANA PRIORIDAD` (Medium), or `ALTA PRIORIDAD` (High) in **~15–30 ms on a standard home CPU** — with no GPU, no PyTorch, and no external cloud APIs.
+This repository currently implements the **core local routing engine** of **PAI**: a lightweight, offline, open-source AI router that analyzes incoming English or Spanish context by complexity and urgency and classifies it into `LOW PRIORITY`, `MEDIUM PRIORITY`, or `HIGH PRIORITY` in **~15–30 ms on a standard home CPU** — with no GPU, no PyTorch, and no external cloud APIs.
 
 ---
 
@@ -81,7 +81,7 @@ pip install -e .
 ```
 
 Interactive commands:
-- `:teach baja|media|alta [optional text]` — hot-learn the last analyzed prompt (or custom text).
+- `:teach low|medium|high [optional text]` — hot-learn the last analyzed prompt (or custom text; Spanish aliases `baja|media|alta` also work).
 - `:review` — review uncertain prompts captured by Active Learning (`1=LOW`, `2=MEDIUM`, `3=HIGH`, `d=Dismiss`, `s=Skip`).
 - `:stats` — show learned memory counts and pending review queue size.
 - `:multi` — multiline input mode (type `END` on a new line to submit).
@@ -94,7 +94,7 @@ Interactive commands:
 .venv/bin/python main.py --only-priority --no-auto-review "Hello"
 .venv/bin/python main.py --mode heuristic -v "Your context here"
 .venv/bin/python main.py --file prompt.txt -v
-.venv/bin/python main.py --teach alta "Your custom high-priority example"
+.venv/bin/python main.py --teach high "Your custom high-priority example"
 .venv/bin/python main.py --review
 .venv/bin/python main.py --stats
 ```
@@ -121,7 +121,7 @@ Interactive commands:
 
 ## Roadmap
 
-1. **Local LLM Provider (`OllamaProvider`):** connect local models sized for home hardware (e.g., 8 GB RAM Macs) mapped by priority tier (`BAJA` → lightweight fast model, `MEDIANA` → balanced model, `ALTA` → higher-reasoning model).
+1. **Local LLM Provider (`OllamaProvider`):** connect local models sized for home hardware (e.g., 8 GB RAM Macs) mapped by priority tier (`LOW PRIORITY` → lightweight fast model, `MEDIUM PRIORITY` → balanced model, `HIGH PRIORITY` → higher-reasoning model).
 2. **Local RAG:** index personal documents (PDF/Markdown/notes) reusing the existing local ONNX embedding engine.
 3. **Local Tools & HTTP Service:** expose the router and local assistant over `localhost` with structured local observability.
 

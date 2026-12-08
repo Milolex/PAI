@@ -1,62 +1,62 @@
 [
   {
     "id": "long_trivial_uppercase",
-    "expected": "BAJA PRIORIDAD",
+    "expected": "LOW PRIORITY",
     "prompt": "Por favor convierte el siguiente texto completamente a mayúsculas sin cambiar nada más: El lunes pasado fuimos al parque central con varios amigos del barrio para caminar un rato, tomar café caliente y conversar sobre las vacaciones de fin de año en la playa con toda la familia."
   },
   {
     "id": "short_hard_math_proof",
-    "expected": "ALTA PRIORIDAD",
+    "expected": "HIGH PRIORITY",
     "prompt": "Demuestra que raíz de 2 es irracional"
   },
   {
     "id": "short_hard_2pc_deadlock",
-    "expected": "ALTA PRIORIDAD",
+    "expected": "HIGH PRIORITY",
     "prompt": "¿Por qué ocurre un deadlock en Two-Phase Commit?"
   },
   {
     "id": "trivial_code_print",
-    "expected": "BAJA PRIORIDAD",
+    "expected": "LOW PRIORITY",
     "prompt": "¿Qué imprime este código?\n```python\nprint(\"hola mundo\")\n```"
   },
   {
     "id": "multi_trivial_questions",
-    "expected": "BAJA PRIORIDAD",
+    "expected": "LOW PRIORITY",
     "prompt": "¿Qué hora es en Madrid? ¿Y en Tokio? ¿Cuál es la moneda de Japón?"
   },
   {
     "id": "english_active_active_pg",
-    "expected": "ALTA PRIORIDAD",
+    "expected": "HIGH PRIORITY",
     "prompt": "Design a multi-region active-active failover strategy for PostgreSQL with RPO < 30s."
   },
   {
     "id": "spanglish_prod_502",
-    "expected": "ALTA PRIORIDAD",
+    "expected": "HIGH PRIORITY",
     "prompt": "bro el prod server esta tirando 502 en checkout y los webhooks estan fallando heavy"
   },
   {
     "id": "false_urgency_synonym",
-    "expected": "BAJA PRIORIDAD",
+    "expected": "LOW PRIORITY",
     "prompt": "Urgente: dime un sinónimo de casa"
   },
   {
     "id": "english_simple_sql",
-    "expected": "MEDIANA PRIORIDAD",
+    "expected": "MEDIUM PRIORITY",
     "prompt": "Write a short SQL query to count active users per country from a users table."
   },
   {
     "id": "algo_50m_intervals",
-    "expected": "ALTA PRIORIDAD",
+    "expected": "HIGH PRIORITY",
     "prompt": "Tengo 50 millones de intervalos de tiempo y necesito saber en menos de 100ms cuáles se solapan con un timestamp dado, usando poca memoria RAM."
   },
   {
     "id": "retro_agenda_45min",
-    "expected": "MEDIANA PRIORIDAD",
+    "expected": "MEDIUM PRIORITY",
     "prompt": "Ayúdame a estructurar una agenda de 45 minutos para una reunión de retrospectiva con un equipo de 6 personas."
   },
   {
     "id": "casual_thanks",
-    "expected": "BAJA PRIORIDAD",
+    "expected": "LOW PRIORITY",
     "prompt": "perfecto, mil gracias!"
   }
 ]

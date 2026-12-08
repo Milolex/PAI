@@ -1,4 +1,4 @@
-"""Local AI Router: enrutador local, híbrido (heurística + embeddings ONNX) con aprendizaje incremental."""
+"""PAI Local AI Router: 100% local hybrid router (heuristics + ONNX embeddings + active learning)."""
 
 from local_ai_router.analyzers import (
     ContextAnalyzer,

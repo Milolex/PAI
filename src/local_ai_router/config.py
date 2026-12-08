@@ -1,4 +1,4 @@
-"""Carga y validación estricta de la configuración del enrutador."""
+"""Strict loader and validator for router JSON configuration."""
 
 from __future__ import annotations
 
@@ -60,16 +60,16 @@ class RouterConfig:
 
 def _require_dict(data: Any, field_name: str) -> dict[str, Any]:
     if not isinstance(data, dict):
-        raise ConfigError(f"El campo '{field_name}' debe ser un objeto JSON.")
+        raise ConfigError(f"Field '{field_name}' must be a JSON object.")
     return data
 
 
 def _require_int(data: dict[str, Any], field_name: str, *, min_value: int | None = None) -> int:
     value = data.get(field_name)
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ConfigError(f"El campo '{field_name}' debe ser un número entero.")
+        raise ConfigError(f"Field '{field_name}' must be an integer.")
     if min_value is not None and value < min_value:
-        raise ConfigError(f"El campo '{field_name}' debe ser >= {min_value}.")
+        raise ConfigError(f"Field '{field_name}' must be >= {min_value}.")
     return value
 
 
@@ -91,13 +91,13 @@ def _parse_rule_group(rules_data: dict[str, Any], name: str, *, allow_negative: 
     max_contribution = _require_int(raw, "max_contribution")
 
     if not allow_negative and (weight < 0 or max_contribution < 0):
-        raise ConfigError(f"'{name}' no admite pesos negativos.")
+        raise ConfigError(f"'{name}' does not allow negative weights.")
     if allow_negative and (weight > 0 or max_contribution > 0):
-        raise ConfigError(f"'{name}' debe usar pesos <= 0.")
+        raise ConfigError(f"'{name}' must use weights <= 0.")
 
     raw_terms = raw.get("terms")
     if not isinstance(raw_terms, list) or not all(isinstance(t, str) and t.strip() for t in raw_terms):
-        raise ConfigError(f"'rules.{name}.terms' debe ser una lista de cadenas no vacías.")
+        raise ConfigError(f"'rules.{name}.terms' must be a list of non-empty strings.")
 
     return RuleGroup(
         weight=weight,
@@ -116,7 +116,7 @@ def _parse_routes(raw_routes: Any) -> dict[Priority, RouteTarget]:
         description = entry.get("description")
         if not all(isinstance(v, str) and v.strip() for v in (route_id, profile, description)):
             raise ConfigError(
-                f"La ruta '{priority.value}' debe definir 'route_id', 'profile' y 'description' válidos."
+                f"Route '{priority.value}' must define valid 'route_id', 'profile', and 'description'."
             )
         parsed[priority] = RouteTarget(
             route_id=route_id.strip(),
@@ -127,7 +127,7 @@ def _parse_routes(raw_routes: Any) -> dict[Priority, RouteTarget]:
 
 
 def load_config_from_dict(raw: dict[str, Any], source_path: str = "<in-memory>") -> RouterConfig:
-    """Construye y valida un RouterConfig desde un diccionario."""
+    """Build and validate a RouterConfig instance from a dictionary."""
     data = _require_dict(raw, "root")
     version = str(data.get("version", "1.0"))
     max_input_chars = _require_int(data, "max_input_chars", min_value=100)
@@ -137,7 +137,7 @@ def load_config_from_dict(raw: dict[str, Any], source_path: str = "<in-memory>")
     high_min = _require_int(thresholds_raw, "high_min", min_value=2)
     if not (0 < medium_min < high_min <= 100):
         raise ConfigError(
-            "Los umbrales deben cumplir: 0 < thresholds.medium_min < thresholds.high_min <= 100."
+            "Thresholds must satisfy: 0 < thresholds.medium_min < thresholds.high_min <= 100."
         )
 
     sw_raw = _require_dict(data.get("structural_weights"), "structural_weights")
@@ -158,7 +158,7 @@ def load_config_from_dict(raw: dict[str, Any], source_path: str = "<in-memory>")
         deductive_points=_optional_int(sw_raw, "deductive_points", 30, min_value=0),
     )
     if structural.long_length_chars <= structural.medium_length_chars:
-        raise ConfigError("structural_weights.long_length_chars debe ser mayor que medium_length_chars.")
+        raise ConfigError("structural_weights.long_length_chars must be greater than medium_length_chars.")
 
     rules_raw = _require_dict(data.get("rules"), "rules")
     return RouterConfig(
@@ -176,16 +176,16 @@ def load_config_from_dict(raw: dict[str, Any], source_path: str = "<in-memory>")
 
 
 def load_config(path: str | Path | None = None) -> RouterConfig:
-    """Carga y valida la configuración JSON desde disco."""
+    """Load and validate JSON router configuration from disk."""
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
     if not config_path.is_file():
-        raise ConfigError(f"No se encontró el archivo de configuración: {config_path}")
+        raise ConfigError(f"Configuration file not found: {config_path}")
 
     try:
         raw = json.loads(config_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise ConfigError(f"JSON inválido en '{config_path}': {exc}") from exc
+        raise ConfigError(f"Invalid JSON in '{config_path}': {exc}") from exc
     except OSError as exc:
-        raise ConfigError(f"No se pudo leer '{config_path}': {exc}") from exc
+        raise ConfigError(f"Failed to read '{config_path}': {exc}") from exc
 
     return load_config_from_dict(raw, source_path=str(config_path))

@@ -1,4 +1,4 @@
-"""Pruebas unitarias para el analizador heurístico local."""
+"""Unit tests for the local deterministic heuristic analyzer."""
 
 from __future__ import annotations
 
@@ -64,11 +64,11 @@ class TestHeuristicAnalyzer(unittest.TestCase):
 
     def test_high_priority_for_stack_trace_and_debugging(self) -> None:
         prompt = (
-            "Necesito depurar la causa raíz de este fallo en concurrencia:\n"
+            "Need to debug the root cause of this concurrency crash:\n"
             "```python\n"
             "Traceback (most recent call last):\n"
             '  File "worker.py", line 42, in run\n'
-            "    raise ValueError('deadlock detectado')\n"
+            "    raise ValueError('deadlock detected')\n"
             "```"
         )
         result = self.analyzer.analyze(prompt)
@@ -88,14 +88,14 @@ class TestHeuristicAnalyzer(unittest.TestCase):
         self.assertIn("error_code_detected", {s.name for s in err_res.signals})
 
         fin_res = self.analyzer.analyze(
-            "Costos fijos de $45,000 USD, precio $120 USD, costo variable $75 USD, "
-            "reducción del 10%, ¿cuántas unidades para utilidad neta de $30,000 USD?"
+            "Fixed costs $45,000 USD, price $120 USD, variable cost $75 USD, "
+            "10% reduction, how many units to reach $30,000 USD monthly profit?"
         )
         self.assertIn("quantitative_reasoning", {s.name for s in fin_res.signals})
 
         ded_res = self.analyzer.analyze(
-            "Cinco casas están en fila. El británico vive en la casa roja. El sueco tiene perros. "
-            "La casa verde está a la izquierda de la blanca. ¿Quién tiene un pez? Explica tu deducción paso a paso."
+            "Five houses are in a row. The Brit lives in the red house. The Swede has dogs. "
+            "The green house is next to the white house. Who owns the fish? Explain step by step."
         )
         self.assertIn("deductive_reasoning", {s.name for s in ded_res.signals})
 

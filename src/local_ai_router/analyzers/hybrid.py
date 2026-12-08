@@ -1,4 +1,4 @@
-"""Analizador híbrido en cascada: Capa 1 Heurística + Capa 2 Semántica ONNX."""
+"""Two-layer hybrid analyzer: Layer 1 Heuristics + Layer 2 Local ONNX Semantics."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from local_ai_router.models import ClassificationResult, Priority, Signal
 
 
 class HybridAnalyzer(ContextAnalyzer):
-    """Combina reglas/estructura deterministas con comprensión semántica ONNX local."""
+    """Combine deterministic structural/lexical signals with local ONNX semantic classification."""
 
     def __init__(
         self,
@@ -34,11 +34,11 @@ class HybridAnalyzer(ContextAnalyzer):
         return f"local-hybrid ({self._heuristic.name} + {self._semantic.name})"
 
     def warmup(self) -> None:
-        """Precarga el índice y modelo ONNX de la capa semántica."""
+        """Preload semantic index and ONNX session."""
         self._semantic.warmup()
 
     def learn(self, text: str, priority: Priority, *, source: str = "teach") -> LearnOutcome:
-        """Actualiza en caliente la capa semántica con un nuevo ejemplo validado."""
+        """Hot-update the semantic layer with a newly validated example."""
         return self._semantic.learn(text, priority, source=source)
 
     def analyze(self, context: str) -> ClassificationResult:
@@ -52,10 +52,10 @@ class HybridAnalyzer(ContextAnalyzer):
         has_stack_trace = "stack_trace_detected" in h_signal_names
         has_code = "code_detected" in h_signal_names
 
-        # Peso adaptativo:
-        # - Si la heurística no tiene señales, la semántica decide al 100%.
-        # - Si la heurística solo tiene señales estructurales (ej. longitud media),
-        #   estas actúan como un ajuste positivo leve y nunca arrastran hacia abajo a la semántica.
+        # Adaptive fusion:
+        # - No heuristic signals -> semantic layer decides 100%.
+        # - Structure-only signals (e.g. medium length) act as a gentle positive boost
+        #   and never drag down semantic classification.
         only_structure = bool(h_res.signals) and all(
             sig.category == "structure" for sig in h_res.signals
         )
@@ -73,11 +73,11 @@ class HybridAnalyzer(ContextAnalyzer):
                 "deductive_reasoning",
             }
             if s_res.priority == Priority.HIGH and (h_signal_names & high_confirming):
-                # Evidencia confirmatoria de alta complejidad en ambas capas nunca debe diluir el puntaje.
+                # Confirming high-complexity evidence across both layers must never dilute the score.
                 blended_score = max(blended_score, s_res.score)
 
-        # Salvaguarda crítica: emergencias explícitas en producción o stack traces graves
-        # nunca se degradan por debajo de su piso operativo.
+        # Safety floors: explicit production emergencies or critical stack traces
+        # are never downgraded below their operational minimum.
         safety_notes: list[Signal] = []
         final_score = blended_score
         if has_urgency and h_res.score >= self._config.thresholds.high_min:
@@ -89,7 +89,7 @@ class HybridAnalyzer(ContextAnalyzer):
                         name="urgency_safety_floor",
                         category="hybrid",
                         score=final_score - blended_score,
-                        reason="Salvaguarda de urgencia crítica activada por la capa heurística.",
+                        reason="Critical urgency safety floor enforced by heuristic layer.",
                     )
                 )
         elif has_stack_trace and has_code and final_score < self._config.thresholds.medium_min:
@@ -99,14 +99,14 @@ class HybridAnalyzer(ContextAnalyzer):
                     name="technical_trace_floor",
                     category="hybrid",
                     score=final_score - blended_score,
-                    reason="Salvaguarda técnica activada (código + traza de error).",
+                    reason="Technical safety floor enforced (code + stack trace).",
                 )
             )
 
         final_score = max(0, min(100, final_score))
         priority = self._resolve_priority(final_score)
 
-        # Confianza combinada (alta si ambas capas aportan señales y coinciden)
+        # Combined confidence (boosted when both layers contribute signals and agree)
         if h_weight > 0.0:
             agreement_bonus = 0.08 if h_res.priority == s_res.priority else -0.05
         else:
@@ -121,8 +121,8 @@ class HybridAnalyzer(ContextAnalyzer):
             category="hybrid",
             score=final_score,
             reason=(
-                f"Fusión híbrida: semántico={s_res.score} (peso {int((1 - h_weight) * 100)}%) + "
-                f"heurístico={h_res.score} (peso {int(h_weight * 100)}%)."
+                f"Hybrid fusion: semantic={s_res.score} (weight {int((1 - h_weight) * 100)}%) + "
+                f"heuristic={h_res.score} (weight {int(h_weight * 100)}%)."
             ),
         )
 
@@ -165,7 +165,7 @@ class HybridAnalyzer(ContextAnalyzer):
             magnitude = min(1.0, abs(h_res.raw_score) / 60.0)
             return round(0.18 + (self._max_heuristic_weight - 0.18) * magnitude, 2)
 
-        # Solo señales estructurales suaves o simplicidad explícita
+        # Soft structural or explicit simplicity signals only
         return 0.18
 
     def _resolve_priority(self, score: int) -> Priority:

@@ -1,4 +1,4 @@
-"""Modelos de dominio inmutables del enrutador local."""
+"""Immutable domain models for the local AI router."""
 
 from __future__ import annotations
 
@@ -8,16 +8,16 @@ from typing import Any
 
 
 class Priority(str, Enum):
-    """Niveles de prioridad soportados por el enrutador."""
+    """Priority tiers supported by the router."""
 
-    LOW = "BAJA PRIORIDAD"
-    MEDIUM = "MEDIANA PRIORIDAD"
-    HIGH = "ALTA PRIORIDAD"
+    LOW = "LOW PRIORITY"
+    MEDIUM = "MEDIUM PRIORITY"
+    HIGH = "HIGH PRIORITY"
 
 
 @dataclass(frozen=True)
 class Signal:
-    """Evidencia individual detectada durante el análisis del contexto."""
+    """Individual piece of evidence detected during context analysis."""
 
     name: str
     category: str
@@ -35,7 +35,7 @@ class Signal:
 
 @dataclass(frozen=True)
 class ClassificationResult:
-    """Resultado completo del analizador local."""
+    """Complete result produced by a local context analyzer."""
 
     priority: Priority
     score: int
@@ -61,7 +61,7 @@ class ClassificationResult:
 
 @dataclass(frozen=True)
 class RouteTarget:
-    """Destino configurado para una prioridad (sin proveedor externo conectado)."""
+    """Configured routing destination for a priority tier."""
 
     route_id: str
     profile: str
@@ -77,7 +77,7 @@ class RouteTarget:
 
 @dataclass(frozen=True)
 class RoutingDecision:
-    """Decisión final producida por el enrutador."""
+    """Final routing decision emitted by AIRouter."""
 
     priority: Priority
     classification: ClassificationResult

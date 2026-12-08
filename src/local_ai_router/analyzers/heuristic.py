@@ -1,4 +1,4 @@
-"""Analizador heurístico local: rápido, determinista, explicable y sin dependencias."""
+"""Local deterministic heuristic analyzer: fast, explainable, and dependency-free."""
 
 from __future__ import annotations
 
@@ -27,17 +27,22 @@ _ERROR_CODE_RE = re.compile(
     re.IGNORECASE,
 )
 _QUANTITATIVE_VALUE_RE = re.compile(
-    r"(?:\$\s?\d[\d,\.]*|\b\d[\d,\.]*\s?(?:%|USD|EUR|COP|MXN|millones?|mil|x)\b)",
+    r"(?:\$\s?\d[\d,\.]*|\b\d[\d,\.]*\s?(?:%|USD|EUR|COP|MXN|millones?|millions?|mil|x)\b)",
     re.IGNORECASE,
 )
+# Bilingual (English + Spanish) quantitative/analytical cues.
 _QUANTITATIVE_ASK_RE = re.compile(
-    r"\b(?:cuant[oa]s?|calcula\w*|porcentaje|margen|utilidad|ganancia|costo|costos|interes|tasa|equilibrio|rentabilidad|volumen|formula|probabilidad)\b",
+    r"\b(?:cuant[oa]s?|calcula\w*|porcentaje|margen|utilidad|ganancia|costo|costos|interes|tasa|"
+    r"equilibrio|rentabilidad|volumen|formula|probabilidad|how many|calculate|compute|margin|"
+    r"profit|break-even|runway|expected value|revenue|churn|burn rate)\b",
     re.IGNORECASE,
 )
+# Bilingual (English + Spanish) multi-constraint deductive reasoning cues.
 _DEDUCTIVE_CUE_RE = re.compile(
-    r"\b(?:deduc\w*|paso a paso|a la izquierda|a la derecha|al lado|inmediatamente|en el centro|"
-    r"si .* entonces|demuestra|restriccion\w*|pistas?|silogismo|acertijo|logica|"
-    r"quien tiene|quien ejerce|determina quien|no es|distint[oa]s)\b",
+    r"\b(?:deduc\w*|paso a paso|step by step|a la izquierda|a la derecha|al lado|next to|"
+    r"inmediatamente|en el centro|si .* entonces|if .* then|demuestra|prove|restriccion\w*|"
+    r"constraints?|pistas?|clues?|silogismo|acertijo|puzzle|logica|quien tiene|quien ejerce|"
+    r"determina quien|who owns|no es|distint[oa]s)\b",
     re.IGNORECASE,
 )
 _SENTENCE_SPLIT_RE = re.compile(r"[\.!\?;\n]+")
@@ -50,7 +55,7 @@ _WORD_RE = re.compile(r"\w+", re.UNICODE)
 
 
 def normalize_text(text: str) -> str:
-    """Normaliza a minúsculas, elimina tildes/diacríticos y compacta espacios."""
+    """Lowercase text, strip Unicode accents/diacritics, and collapse whitespace."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
     without_accents = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return re.sub(r"\s+", " ", without_accents).strip()
@@ -63,7 +68,7 @@ class _CompiledRule:
 
 
 def _compile_rule_group(group: RuleGroup) -> tuple[_CompiledRule, ...]:
-    """Compila patrones de palabras completas ordenados de mayor a menor longitud."""
+    """Compile whole-word patterns sorted longest-first to avoid substring collisions."""
     normalized_terms = sorted(
         {normalize_text(term) for term in group.terms if normalize_text(term)},
         key=len,
@@ -77,7 +82,7 @@ def _compile_rule_group(group: RuleGroup) -> tuple[_CompiledRule, ...]:
 
 
 def _match_terms(normalized_text: str, compiled_rules: tuple[_CompiledRule, ...]) -> list[str]:
-    """Encuentra términos sin contar dos veces rangos de texto superpuestos."""
+    """Match rule terms without double-counting overlapping character spans."""
     occupied_spans: list[tuple[int, int]] = []
     matched_terms: list[str] = []
 
@@ -95,7 +100,7 @@ def _match_terms(normalized_text: str, compiled_rules: tuple[_CompiledRule, ...]
 
 
 class HeuristicAnalyzer(ContextAnalyzer):
-    """Clasifica contexto en BAJA, MEDIANA o ALTA PRIORIDAD mediante señales locales."""
+    """Classify context into LOW, MEDIUM, or HIGH PRIORITY using local deterministic signals."""
 
     def __init__(self, config: RouterConfig) -> None:
         self._config = config
@@ -112,15 +117,15 @@ class HeuristicAnalyzer(ContextAnalyzer):
         start_time = time.perf_counter()
 
         if not isinstance(context, str):
-            raise InvalidInputError("El contexto debe ser una cadena de texto.")
+            raise InvalidInputError("Context must be a string.")
 
         stripped = context.strip()
         if not stripped:
-            raise InvalidInputError("El contexto no puede estar vacío.")
+            raise InvalidInputError("Context cannot be empty.")
 
         if len(stripped) > self._config.max_input_chars:
             raise InvalidInputError(
-                f"El contexto excede el límite permitido de {self._config.max_input_chars} caracteres."
+                f"Context exceeds the maximum allowed length of {self._config.max_input_chars} characters."
             )
 
         normalized = normalize_text(stripped)
@@ -133,7 +138,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
 
         signals: list[Signal] = []
 
-        # 1. Señales estructurales
+        # 1. Structural and technical signals
         sw = self._config.structural_weights
         if char_count >= sw.long_length_chars:
             signals.append(
@@ -141,7 +146,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="long_context",
                     category="structure",
                     score=sw.long_length_points,
-                    reason=f"Contexto extenso ({char_count} caracteres, ~{estimated_tokens} tokens).",
+                    reason=f"Long context ({char_count} chars, ~{estimated_tokens} tokens).",
                 )
             )
         elif char_count >= sw.medium_length_chars:
@@ -150,7 +155,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="medium_context",
                     category="structure",
                     score=sw.medium_length_points,
-                    reason=f"Contexto de longitud media ({char_count} caracteres, ~{estimated_tokens} tokens).",
+                    reason=f"Medium-length context ({char_count} chars, ~{estimated_tokens} tokens).",
                 )
             )
 
@@ -160,7 +165,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="multi_question",
                     category="structure",
                     score=sw.multi_question_points,
-                    reason=f"Contiene múltiples preguntas ({question_count}).",
+                    reason=f"Contains multiple questions ({question_count}).",
                 )
             )
 
@@ -170,7 +175,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="multi_step_list",
                     category="structure",
                     score=sw.multi_step_points,
-                    reason=f"Estructura con múltiples pasos o requisitos ({step_count} ítems).",
+                    reason=f"Multi-step or checklist structure ({step_count} items).",
                 )
             )
 
@@ -191,7 +196,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="code_detected",
                     category="technical",
                     score=sw.code_block_points,
-                    reason="Se detectó código fuente o sintaxis técnica.",
+                    reason="Non-trivial source code or technical syntax detected.",
                 )
             )
 
@@ -201,7 +206,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="stack_trace_detected",
                     category="technical",
                     score=sw.stack_trace_points,
-                    reason="Se detectó traza de error o excepción técnica.",
+                    reason="Stack trace or technical exception detected.",
                 )
             )
 
@@ -211,7 +216,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="structured_data_detected",
                     category="technical",
                     score=sw.structured_data_points,
-                    reason="Se detectaron datos estructurados (JSON/YAML/XML).",
+                    reason="Structured data detected (JSON/YAML/XML).",
                 )
             )
 
@@ -222,7 +227,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="error_code_detected",
                     category="technical",
                     score=sw.error_code_points,
-                    reason=f"Se detectó código de error técnico ({', '.join(dict.fromkeys(error_codes))}).",
+                    reason=f"Structured error code detected ({', '.join(dict.fromkeys(error_codes))}).",
                 )
             )
 
@@ -233,7 +238,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="quantitative_reasoning",
                     category="complexity",
                     score=sw.quantitative_points,
-                    reason=f"Razonamiento cuantitativo/financiero con múltiples magnitudes ({len(quant_values)} cifras).",
+                    reason=f"Multi-step quantitative/financial reasoning ({len(quant_values)} figures).",
                 )
             )
 
@@ -245,11 +250,11 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="deductive_reasoning",
                     category="complexity",
                     score=sw.deductive_points,
-                    reason=f"Razonamiento lógico/deductivo multi-restricción ({sentence_count} premisas).",
+                    reason=f"Multi-constraint logical/deductive reasoning ({sentence_count} premises).",
                 )
             )
 
-        # 2. Señales léxicas por categoría
+        # 2. Lexical signals by category (bilingual EN/ES)
         urgency_matches = _match_terms(normalized, self._urgency_rules)
         high_matches = _match_terms(normalized, self._high_rules)
         medium_matches = _match_terms(normalized, self._medium_rules)
@@ -265,7 +270,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="urgency_terms",
                     category="urgency",
                     score=urgency_score,
-                    reason=f"Indicadores de urgencia/criticidad: {', '.join(urgency_matches)}.",
+                    reason=f"Urgency/criticality indicators: {', '.join(urgency_matches)}.",
                 )
             )
 
@@ -279,7 +284,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="high_complexity_terms",
                     category="complexity",
                     score=high_score,
-                    reason=f"Términos de alta complejidad técnica: {', '.join(high_matches)}.",
+                    reason=f"High-complexity technical terms: {', '.join(high_matches)}.",
                 )
             )
 
@@ -293,11 +298,11 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="medium_complexity_terms",
                     category="complexity",
                     score=medium_score,
-                    reason=f"Términos de complejidad intermedia: {', '.join(medium_matches)}.",
+                    reason=f"Medium-complexity terms: {', '.join(medium_matches)}.",
                 )
             )
 
-        # Un saludo o término simple nunca debe rebajar una urgencia ni un contexto largo/compuesto.
+        # Greetings or simple keywords must never downgrade urgent or long/compound prompts.
         has_substantive_signals = bool(urgency_matches or high_matches or medium_matches) or any(
             s.category in {"technical", "complexity"} for s in signals
         )
@@ -311,7 +316,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
                     name="low_complexity_terms",
                     category="simplicity",
                     score=low_score,
-                    reason=f"Indicadores de tarea simple: {', '.join(low_matches)}.",
+                    reason=f"Simple task indicators: {', '.join(low_matches)}.",
                 )
             )
 

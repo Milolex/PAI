@@ -1,4 +1,4 @@
-"""Analizadores locales de contexto (heurístico, semántico ONNX e híbrido)."""
+"""Local context analyzers (heuristic, ONNX semantic, and hybrid)."""
 
 from local_ai_router.analyzers.base import ContextAnalyzer
 from local_ai_router.analyzers.embeddings import (

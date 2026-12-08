@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Punto de entrada directo sin requerir instalación previa."""
+"""Direct entry point without requiring editable package installation."""
 
 from __future__ import annotations
 

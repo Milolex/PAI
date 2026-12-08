@@ -180,20 +180,20 @@
     }
   },
   "routes": {
-    "BAJA PRIORIDAD": {
+    "LOW PRIORITY": {
       "route_id": "local-tier-1",
-      "profile": "ligero-rapido",
-      "description": "Ruta preparada para modelos rápidos/económicos o respuestas locales simples."
+      "profile": "fast-lightweight",
+      "description": "Route prepared for fast, low-cost models or simple local responses."
     },
-    "MEDIANA PRIORIDAD": {
+    "MEDIUM PRIORITY": {
       "route_id": "local-tier-2",
-      "profile": "balanceado",
-      "description": "Ruta preparada para modelos balanceados en costo y capacidad de análisis."
+      "profile": "balanced",
+      "description": "Route prepared for balanced models trading off cost and analytical depth."
     },
-    "ALTA PRIORIDAD": {
+    "HIGH PRIORITY": {
       "route_id": "local-tier-3",
-      "profile": "razonamiento-avanzado",
-      "description": "Ruta preparada para modelos de alto razonamiento o atención prioritaria."
+      "profile": "advanced-reasoning",
+      "description": "Route prepared for high-reasoning models or critical priority handling."
     }
   }
 }

@@ -1,4 +1,4 @@
-"""Pruebas de integración para la interfaz de consola (CLI)."""
+"""Integration tests for the console interface (CLI and interactive REPL)."""
 
 from __future__ import annotations
 
@@ -18,70 +18,70 @@ class TestCLI(unittest.TestCase):
     def test_only_priority_flag(self) -> None:
         out = io.StringIO()
         err = io.StringIO()
-        code = main(["--mode", "heuristic", "--only-priority", "Hola"], stdout=out, stderr=err)
+        code = main(["--mode", "heuristic", "--no-auto-review", "--only-priority", "Hello"], stdout=out, stderr=err)
         self.assertEqual(code, 0)
-        self.assertEqual(out.getvalue().strip(), "BAJA PRIORIDAD")
+        self.assertEqual(out.getvalue().strip(), "LOW PRIORITY")
         self.assertEqual(err.getvalue(), "")
 
     def test_json_output_mode(self) -> None:
         out = io.StringIO()
         err = io.StringIO()
         code = main(
-            ["--mode", "heuristic", "--json", "Urgente: servicio caído en producción con error 500"],
+            ["--mode", "heuristic", "--no-auto-review", "--json", "Urgent: production down with error 500"],
             stdout=out,
             stderr=err,
         )
         self.assertEqual(code, 0)
         payload = json.loads(out.getvalue())
-        self.assertEqual(payload["priority"], "ALTA PRIORIDAD")
+        self.assertEqual(payload["priority"], "HIGH PRIORITY")
         self.assertEqual(payload["target"]["route_id"], "local-tier-3")
 
     def test_piped_stdin_mode(self) -> None:
-        inp = io.StringIO("Compara REST vs GraphQL y analiza los tradeoffs.")
+        inp = io.StringIO("Compare REST vs GraphQL and summarize the tradeoffs.")
         out = io.StringIO()
         err = io.StringIO()
-        code = main(["--mode", "heuristic", "--only-priority"], stdin=inp, stdout=out, stderr=err)
+        code = main(["--mode", "heuristic", "--no-auto-review", "--only-priority"], stdin=inp, stdout=out, stderr=err)
         self.assertEqual(code, 0)
-        self.assertEqual(out.getvalue().strip(), "MEDIANA PRIORIDAD")
+        self.assertEqual(out.getvalue().strip(), "MEDIUM PRIORITY")
 
     def test_file_input_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             prompt_file = Path(tmpdir) / "prompt.txt"
             prompt_file.write_text(
-                "Necesito diseñar la arquitectura de un sistema distribuido con alta disponibilidad.",
+                "Design a distributed system architecture with high availability and scalability.",
                 encoding="utf-8",
             )
             out = io.StringIO()
             err = io.StringIO()
             code = main(
-                ["--mode", "heuristic", "--file", str(prompt_file), "--only-priority"],
+                ["--mode", "heuristic", "--no-auto-review", "--file", str(prompt_file), "--only-priority"],
                 stdout=out,
                 stderr=err,
             )
             self.assertEqual(code, 0)
-            self.assertEqual(out.getvalue().strip(), "ALTA PRIORIDAD")
+            self.assertEqual(out.getvalue().strip(), "HIGH PRIORITY")
 
     def test_interactive_repl_commands(self) -> None:
         class _FakeTTY(io.StringIO):
             def isatty(self) -> bool:
                 return True
 
-        inp = _FakeTTY(":config\nHola\n:quit\n")
+        inp = _FakeTTY(":config\nHello\n:quit\n")
         out = io.StringIO()
         err = io.StringIO()
-        code = main(["--mode", "heuristic", "--no-color"], stdin=inp, stdout=out, stderr=err)
+        code = main(["--mode", "heuristic", "--no-auto-review", "--no-color"], stdin=inp, stdout=out, stderr=err)
         self.assertEqual(code, 0)
         rendered = out.getvalue()
-        self.assertIn("Configuración:", rendered)
-        self.assertIn("Modo activo  : heuristic", rendered)
-        self.assertIn("BAJA PRIORIDAD", rendered)
+        self.assertIn("Config     :", rendered)
+        self.assertIn("Active mode: heuristic", rendered)
+        self.assertIn("LOW PRIORITY", rendered)
 
     def test_error_on_missing_config(self) -> None:
         out = io.StringIO()
         err = io.StringIO()
-        code = main(["--mode", "heuristic", "--config", "/no/existe.json", "Hola"], stdout=out, stderr=err)
+        code = main(["--mode", "heuristic", "--config", "/nonexistent.json", "Hello"], stdout=out, stderr=err)
         self.assertEqual(code, 2)
-        self.assertIn("Error de configuración", err.getvalue())
+        self.assertIn("Configuration error", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Pruebas unitarias para aprendizaje incremental (LearningStore), Active Learning y CLI."""
+"""Unit tests for incremental learning (LearningStore), Active Learning, and CLI."""
 
 from __future__ import annotations
 
@@ -17,13 +17,13 @@ from local_ai_router.analyzers.hybrid import HybridAnalyzer
 from local_ai_router.analyzers.semantic import SemanticAnalyzer, load_semantic_config_from_dict
 from local_ai_router.cli import main, run_interactive
 from local_ai_router.config import load_config
-from local_ai_router.learning import LearningStore, ReviewQueue, parse_priority_alias
+from local_ai_router.learning import LearningStore, parse_priority_alias
 from local_ai_router.models import Priority
 from local_ai_router.router import AIRouter
 
 
 class _KeywordVectorBackend(EmbeddingBackend):
-    """Backend determinista 4D para probar aprendizaje incremental y deduplicación."""
+    """Deterministic 4D backend for testing incremental learning and semantic dedup."""
 
     @property
     def model_name(self) -> str:
@@ -33,14 +33,14 @@ class _KeywordVectorBackend(EmbeddingBackend):
         out: list[list[float]] = []
         for text in texts:
             low = text.lower()
-            if "saludo" in low or "hola" in low:
+            if "greeting" in low or "hello" in low:
                 v = [1.0, 0.0, 0.0, 0.0]
-            elif "correo" in low or "resumen" in low:
+            elif "email" in low or "summary" in low:
                 v = [0.0, 1.0, 0.0, 0.0]
-            elif "crisis" in low or "arquitectura" in low:
+            elif "crisis" in low or "architecture" in low:
                 v = [0.0, 0.0, 1.0, 0.0]
-            elif "dominio_propio" in low:
-                # Tema nuevo inicialmente cercano a BAJA (0.25) para probar aprendizaje en caliente
+            elif "custom_domain" in low:
+                # Novel topic initially closer to LOW (0.25) to verify hot learning flip
                 v = [0.25, 0.1, 0.0, 0.96]
             else:
                 v = [0.4, 0.35, 0.3, 0.1]
@@ -57,9 +57,9 @@ def _base_semantic_config():
             "centroid_weight": 0.2,
             "temperature": 0.08,
             "examples": {
-                "BAJA PRIORIDAD": ["Hola, saludo rápido"],
-                "MEDIANA PRIORIDAD": ["Redacta un correo y resumen"],
-                "ALTA PRIORIDAD": ["Crisis grave de arquitectura"],
+                "LOW PRIORITY": ["Hello, quick greeting"],
+                "MEDIUM PRIORITY": ["Draft an email and summary"],
+                "HIGH PRIORITY": ["Severe architecture crisis"],
             },
         }
     )
@@ -68,9 +68,13 @@ def _base_semantic_config():
 class TestIncrementalLearning(unittest.TestCase):
     def test_parse_priority_aliases(self) -> None:
         self.assertEqual(parse_priority_alias("1"), Priority.LOW)
+        self.assertEqual(parse_priority_alias("low"), Priority.LOW)
         self.assertEqual(parse_priority_alias("baja"), Priority.LOW)
+        self.assertEqual(parse_priority_alias("medium"), Priority.MEDIUM)
         self.assertEqual(parse_priority_alias("media"), Priority.MEDIUM)
         self.assertEqual(parse_priority_alias("3"), Priority.HIGH)
+        self.assertEqual(parse_priority_alias("high"), Priority.HIGH)
+        self.assertEqual(parse_priority_alias("alta"), Priority.HIGH)
 
     def test_learning_store_persists_moves_and_caps_fifo(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -78,15 +82,15 @@ class TestIncrementalLearning(unittest.TestCase):
             store = LearningStore(store_path, max_per_priority=10)
 
             for i in range(12):
-                store.add(f"ejemplo numero {i}", Priority.HIGH)
+                store.add(f"example number {i}", Priority.HIGH)
             self.assertEqual(store.counts()[Priority.HIGH], 10)
 
-            # Mover un ejemplo a otra prioridad (corrección)
-            store.add("ejemplo numero 11", Priority.LOW)
+            # Move an existing example to another priority (correction)
+            store.add("example number 11", Priority.LOW)
             self.assertEqual(store.counts()[Priority.LOW], 1)
             self.assertEqual(store.counts()[Priority.HIGH], 9)
 
-            # Recargar desde disco
+            # Reload from disk
             reloaded = LearningStore(store_path)
             self.assertEqual(reloaded.counts()[Priority.LOW], 1)
             self.assertEqual(reloaded.counts()[Priority.HIGH], 9)
@@ -103,21 +107,21 @@ class TestIncrementalLearning(unittest.TestCase):
                 learning_store=store,
             )
 
-            # Antes de enseñar: "dominio_propio" cae en BAJA
-            before = semantic.analyze("Caso nuevo de dominio_propio")
+            # Before teaching: "custom_domain" falls into LOW
+            before = semantic.analyze("New custom_domain inquiry")
             self.assertEqual(before.priority, Priority.LOW)
 
-            # Enseñamos en caliente como ALTA
-            outcome = semantic.learn("Caso nuevo de dominio_propio", Priority.HIGH)
+            # Hot-learn as HIGH
+            outcome = semantic.learn("New custom_domain inquiry", Priority.HIGH)
             self.assertTrue(outcome.added)
             self.assertEqual(outcome.total_learned_in_class, 1)
 
-            # Sin reiniciar, la siguiente consulta ya clasifica como ALTA
-            after = semantic.analyze("Otra consulta de dominio_propio")
+            # Without restarting, next query immediately classifies as HIGH
+            after = semantic.analyze("Another custom_domain question")
             self.assertEqual(after.priority, Priority.HIGH)
 
-            # Deduplicación semántica evita guardar un duplicado casi idéntico
-            dup = semantic.learn("Otra consulta muy parecida de dominio_propio", Priority.HIGH)
+            # Semantic deduplication prevents storing near-identical duplicates
+            dup = semantic.learn("Very similar custom_domain query", Priority.HIGH)
             self.assertFalse(dup.added)
 
     def test_active_learning_captures_uncertain_and_review_resolves(self) -> None:
@@ -146,13 +150,13 @@ class TestIncrementalLearning(unittest.TestCase):
                 review_confidence_threshold=0.75,
             )
 
-            # Prompt ambiguo -> se guarda automáticamente en la cola de revisión
-            router.route("Consulta ambigua de dominio_propio sin precedentes")
+            # Ambiguous prompt -> automatically queued for Active Learning review
+            router.route("Unprecedented custom_domain edge case")
             self.assertTrue(router.last_queued_for_review)
             pending = router.pending_reviews()
             self.assertEqual(len(pending), 1)
 
-            # Revisión interactiva (:review) asignando [3] ALTA
+            # Interactive review (:review) assigning [3] HIGH
             inp = io.StringIO(":review\n3\n:stats\n:quit\n")
             out = io.StringIO()
             err = io.StringIO()
@@ -160,7 +164,7 @@ class TestIncrementalLearning(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(router.review_queue.count(), 0)
             self.assertEqual(store.counts()[Priority.HIGH], 1)
-            self.assertIn("Revisión finalizada: 1 aprendido(s)", out.getvalue())
+            self.assertIn("Review finished: 1 learned", out.getvalue())
 
     def test_cli_stats_and_teach_flags(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -169,12 +173,12 @@ class TestIncrementalLearning(unittest.TestCase):
             err = io.StringIO()
 
             code_teach = main(
-                ["--mode", "heuristic", "--learned", str(learned_path), "--teach", "alta", "Caso crítico propio"],
+                ["--mode", "heuristic", "--learned", str(learned_path), "--teach", "high", "Custom critical case"],
                 stdout=out,
                 stderr=err,
             )
             self.assertEqual(code_teach, 0)
-            self.assertIn("ALTA PRIORIDAD", out.getvalue())
+            self.assertIn("HIGH PRIORITY", out.getvalue())
 
             out2 = io.StringIO()
             code_stats = main(
@@ -183,7 +187,7 @@ class TestIncrementalLearning(unittest.TestCase):
                 stderr=err,
             )
             self.assertEqual(code_stats, 0)
-            self.assertIn("Memoria aprendida : 1 ejemplos", out2.getvalue())
+            self.assertIn("Learned memory   : 1 examples", out2.getvalue())
 
 
 if __name__ == "__main__":

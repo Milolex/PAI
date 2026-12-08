@@ -1,4 +1,4 @@
-"""Pruebas unitarias para carga y validación de configuración."""
+"""Unit tests for strict JSON configuration loading and validation."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class TestConfig(unittest.TestCase):
 
     def test_rejects_missing_file(self) -> None:
         with self.assertRaises(ConfigError):
-            load_config("/ruta/que/no/existe/rules.json")
+            load_config("/nonexistent/path/rules.json")
 
     def test_rejects_inverted_thresholds(self) -> None:
         raw = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
@@ -36,7 +36,7 @@ class TestConfig(unittest.TestCase):
     def test_rejects_missing_route_for_priority(self) -> None:
         raw = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
         broken = copy.deepcopy(raw)
-        del broken["routes"]["ALTA PRIORIDAD"]
+        del broken["routes"]["HIGH PRIORITY"]
         with self.assertRaises(ConfigError):
             load_config_from_dict(broken)
 

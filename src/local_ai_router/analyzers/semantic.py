@@ -1,4 +1,4 @@
-"""Analizador semántico local basado en embeddings ONNX, similitud coseno y aprendizaje incremental."""
+"""Local semantic analyzer powered by ONNX embeddings, cosine similarity, and hot learning."""
 
 from __future__ import annotations
 
@@ -47,38 +47,38 @@ def load_semantic_config_from_dict(
     raw: dict[str, Any],
     source_path: str = "<in-memory>",
 ) -> SemanticConfig:
-    """Valida y construye la configuración semántica desde un diccionario."""
+    """Validate and construct a SemanticConfig from a dictionary."""
     if not isinstance(raw, dict):
-        raise ConfigError("La configuración semántica debe ser un objeto JSON.")
+        raise ConfigError("Semantic configuration must be a JSON object.")
 
     model_name = raw.get("model_name", DEFAULT_MODEL_NAME)
     if not isinstance(model_name, str) or not model_name.strip():
-        raise ConfigError("'model_name' debe ser una cadena no vacía.")
+        raise ConfigError("'model_name' must be a non-empty string.")
 
     top_k = raw.get("top_k", 3)
     if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1:
-        raise ConfigError("'top_k' debe ser un entero >= 1.")
+        raise ConfigError("'top_k' must be an integer >= 1.")
 
     centroid_weight = raw.get("centroid_weight", 0.3)
     if not isinstance(centroid_weight, (int, float)) or not (0.0 <= float(centroid_weight) <= 1.0):
-        raise ConfigError("'centroid_weight' debe estar entre 0.0 y 1.0.")
+        raise ConfigError("'centroid_weight' must be between 0.0 and 1.0.")
 
     temperature = raw.get("temperature", 0.06)
     if not isinstance(temperature, (int, float)) or float(temperature) <= 0.0:
-        raise ConfigError("'temperature' debe ser un número > 0.")
+        raise ConfigError("'temperature' must be a number > 0.")
 
     raw_examples = raw.get("examples")
     if not isinstance(raw_examples, dict):
-        raise ConfigError("'examples' debe ser un objeto JSON agrupado por prioridad.")
+        raise ConfigError("'examples' must be a JSON object grouped by priority.")
 
     parsed_examples: dict[Priority, tuple[str, ...]] = {}
     for priority in Priority:
         items = raw_examples.get(priority.value)
         if not isinstance(items, list) or len(items) < 1:
-            raise ConfigError(f"'examples.{priority.value}' debe tener al menos un ejemplo.")
+            raise ConfigError(f"'examples.{priority.value}' must contain at least one example.")
         cleaned = [item.strip() for item in items if isinstance(item, str) and item.strip()]
         if len(cleaned) != len(items):
-            raise ConfigError(f"'examples.{priority.value}' contiene entradas vacías o no válidas.")
+            raise ConfigError(f"'examples.{priority.value}' contains empty or invalid entries.")
         parsed_examples[priority] = tuple(cleaned)
 
     canonical = json.dumps(
@@ -104,16 +104,16 @@ def load_semantic_config_from_dict(
 
 
 def load_semantic_config(path: str | Path | None = None) -> SemanticConfig:
-    """Carga y valida `config/semantic_examples.json` desde disco."""
+    """Load and validate `config/semantic_examples.json` from disk."""
     target = Path(path) if path is not None else DEFAULT_SEMANTIC_EXAMPLES_PATH
     if not target.is_file():
-        raise ConfigError(f"No se encontró el archivo de ejemplos semánticos: {target}")
+        raise ConfigError(f"Semantic examples file not found: {target}")
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise ConfigError(f"JSON inválido en '{target}': {exc}") from exc
+        raise ConfigError(f"Invalid JSON in '{target}': {exc}") from exc
     except OSError as exc:
-        raise ConfigError(f"No se pudo leer '{target}': {exc}") from exc
+        raise ConfigError(f"Failed to read '{target}': {exc}") from exc
     return load_semantic_config_from_dict(raw, source_path=str(target))
 
 
@@ -140,7 +140,7 @@ class _EmbeddedClass:
 
 
 class SemanticAnalyzer(ContextAnalyzer):
-    """Clasifica contexto por significado real usando embeddings ONNX + memoria incremental."""
+    """Classify context by semantic meaning using local ONNX embeddings and incremental memory."""
 
     def __init__(
         self,
@@ -170,7 +170,7 @@ class SemanticAnalyzer(ContextAnalyzer):
         return self._learning_store
 
     def warmup(self) -> None:
-        """Precarga el índice semántico y la sesión ONNX para latencia mínima desde la 1.ª consulta."""
+        """Preload semantic index and ONNX session for minimal latency on the first query."""
         self._ensure_index()
         self._backend.embed(["warmup"])
 
@@ -235,14 +235,14 @@ class SemanticAnalyzer(ContextAnalyzer):
         *,
         source: str = "teach",
     ) -> LearnOutcome:
-        """Aprende un ejemplo nuevo en caliente (~15 ms) con deduplicación semántica."""
+        """Hot-learn a validated example (~15 ms) with semantic cosine deduplication."""
         if not isinstance(text, str) or not text.strip():
-            raise InvalidInputError("El contexto a aprender no puede estar vacío.")
+            raise InvalidInputError("Context to learn cannot be empty.")
 
         cleaned = text.strip()
         if len(cleaned) > self._max_input_chars:
             raise InvalidInputError(
-                f"El contexto excede el límite permitido de {self._max_input_chars} caracteres."
+                f"Context exceeds the maximum allowed length of {self._max_input_chars} characters."
             )
 
         if self._learning_store is None:
@@ -251,7 +251,7 @@ class SemanticAnalyzer(ContextAnalyzer):
         index = self._ensure_index()
         new_vec = tuple(self._backend.embed([cleaned])[0])
 
-        # Deduplicación semántica dentro de la prioridad destino
+        # Semantic deduplication within target priority class
         target_entry = index[priority]
         max_sim = max((dot_product(new_vec, vec) for vec in target_entry.vectors), default=0.0)
         if max_sim >= self._learning_store.dedup_threshold:
@@ -259,8 +259,8 @@ class SemanticAnalyzer(ContextAnalyzer):
                 added=False,
                 priority=priority,
                 reason=(
-                    f"Ya existe un ejemplo muy similar en {priority.value} "
-                    f"(similitud {max_sim:.2f} >= {self._learning_store.dedup_threshold:.2f})."
+                    f"A very similar example already exists in {priority.value} "
+                    f"(similarity {max_sim:.2f} >= {self._learning_store.dedup_threshold:.2f})."
                 ),
                 max_existing_similarity=round(max_sim, 3),
                 total_learned_in_class=self._learning_store.counts()[priority],
@@ -268,11 +268,11 @@ class SemanticAnalyzer(ContextAnalyzer):
 
         self._learning_store.add(cleaned, priority, source=source)
 
-        # Actualización incremental en memoria caliente (sin re-embedear todo)
+        # Incremental hot update in memory (no full re-embedding)
         norm = " ".join(cleaned.lower().split())
         updated_index = dict(index)
 
-        # Si el mismo texto existía en otra prioridad como aprendido, lo limpiamos en caliente
+        # Remove previously learned exact match from another priority if moved
         for other in Priority:
             if other == priority:
                 continue
@@ -308,7 +308,7 @@ class SemanticAnalyzer(ContextAnalyzer):
         return LearnOutcome(
             added=True,
             priority=priority,
-            reason=f"Aprendido en caliente bajo {priority.value} y guardado en memoria local.",
+            reason=f"Hot-learned under {priority.value} and saved to local memory.",
             max_existing_similarity=round(max_sim, 3),
             total_learned_in_class=self._learning_store.counts()[priority],
         )
@@ -370,15 +370,15 @@ class SemanticAnalyzer(ContextAnalyzer):
 
     def analyze(self, context: str) -> ClassificationResult:
         if not isinstance(context, str):
-            raise InvalidInputError("El contexto debe ser una cadena de texto.")
+            raise InvalidInputError("Context must be a string.")
 
         stripped = context.strip()
         if not stripped:
-            raise InvalidInputError("El contexto no puede estar vacío.")
+            raise InvalidInputError("Context cannot be empty.")
 
         if len(stripped) > self._max_input_chars:
             raise InvalidInputError(
-                f"El contexto excede el límite permitido de {self._max_input_chars} caracteres."
+                f"Context exceeds the maximum allowed length of {self._max_input_chars} characters."
             )
 
         index = self._ensure_index()
@@ -432,17 +432,17 @@ class SemanticAnalyzer(ContextAnalyzer):
                 category="semantic",
                 score=semantic_score,
                 reason=(
-                    f"Afinidad semántica ONNX -> "
-                    f"BAJA {probs[Priority.LOW]*100:.0f}% | "
-                    f"MEDIANA {probs[Priority.MEDIUM]*100:.0f}% | "
-                    f"ALTA {probs[Priority.HIGH]*100:.0f}%."
+                    f"ONNX semantic affinity -> "
+                    f"LOW {probs[Priority.LOW]*100:.0f}% | "
+                    f"MEDIUM {probs[Priority.MEDIUM]*100:.0f}% | "
+                    f"HIGH {probs[Priority.HIGH]*100:.0f}%."
                 ),
             ),
             Signal(
                 name="semantic_nearest_example",
                 category="semantic",
                 score=0,
-                reason=f"Referencia más cercana ({best_sim:.2f}): \"{snippet}\"",
+                reason=f"Nearest reference ({best_sim:.2f}): \"{snippet}\"",
             ),
         )
 

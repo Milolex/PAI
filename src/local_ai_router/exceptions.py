@@ -1,15 +1,15 @@
-"""Excepciones de dominio del enrutador local."""
+"""Domain exceptions for the local AI router."""
 
 from __future__ import annotations
 
 
 class RouterError(Exception):
-    """Error base del enrutador de IA local."""
+    """Base exception for the local AI router."""
 
 
 class ConfigError(RouterError):
-    """Error al cargar o validar la configuración del enrutador."""
+    """Raised when router configuration cannot be loaded or fails validation."""
 
 
 class InvalidInputError(RouterError):
-    """Error cuando el contexto de entrada es inválido o excede los límites."""
+    """Raised when input context is invalid or exceeds configured limits."""

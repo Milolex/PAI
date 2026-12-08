@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite reproducible de evaluación (benchmark local) para el enrutador."""
+"""Reproducible local evaluation benchmark suite for the AI router."""
 
 from __future__ import annotations
 
@@ -33,9 +33,9 @@ def run_benchmark(mode: str = "hybrid", case_files: list[Path] | None = None) ->
     latencies: list[float] = []
 
     names = ", ".join(p.name for p in paths)
-    print(f"\n=== Benchmark Local AI Router [modo: {router.mode}] ({len(cases)} casos: {names}) ===")
-    print(f"{'ESTADO':<6} | {'ID':<32} | {'ESPERADO':<17} | {'OBTENIDO':<17} | {'SCORE':>5} | {'CONF':>4} | {'MS':>6}")
-    print("-" * 104)
+    print(f"\n=== PAI Local AI Router Benchmark [mode: {router.mode}] ({len(cases)} cases: {names}) ===")
+    print(f"{'STATUS':<6} | {'ID':<32} | {'EXPECTED':<15} | {'ACTUAL':<15} | {'SCORE':>5} | {'CONF':>4} | {'MS':>6}")
+    print("-" * 100)
 
     for case in cases:
         decision = router.route(case["prompt"])
@@ -49,30 +49,30 @@ def run_benchmark(mode: str = "hybrid", case_files: list[Path] | None = None) ->
 
         status = "OK" if ok else "FAIL"
         print(
-            f"{status:<6} | {case['id']:<32} | {expected:<17} | {actual:<17} | "
+            f"{status:<6} | {case['id']:<32} | {expected:<15} | {actual:<15} | "
             f"{cls.score:>5} | {int(cls.confidence * 100):>3}% | {cls.elapsed_ms:>6.1f}"
         )
 
     avg_ms = sum(latencies) / len(latencies) if latencies else 0.0
     accuracy = (passed / len(cases) * 100.0) if cases else 0.0
-    print("-" * 104)
-    print(f"Precisión: {passed}/{len(cases)} ({accuracy:.1f}%) | Latencia media: {avg_ms:.1f} ms\n")
+    print("-" * 100)
+    print(f"Accuracy: {passed}/{len(cases)} ({accuracy:.1f}%) | Avg latency: {avg_ms:.1f} ms\n")
     return 0 if passed == len(cases) else 1
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Ejecuta el benchmark local del enrutador.")
+    parser = argparse.ArgumentParser(description="Run the local AI router benchmark suite.")
     parser.add_argument("--mode", default="hybrid", choices=("hybrid", "semantic", "heuristic"))
-    parser.add_argument("--cases", type=Path, help="Ruta a un archivo JSON de casos específico.")
+    parser.add_argument("--cases", type=Path, help="Path to a specific JSON cases file.")
     parser.add_argument(
         "--adversarial",
         action="store_true",
-        help="Ejecuta la batería adversarial de casos trampa.",
+        help="Run the adversarial edge-case suite.",
     )
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Ejecuta tanto los casos generales como los adversariales.",
+        help="Run both general and adversarial benchmark suites.",
     )
     args = parser.parse_args()
 

@@ -1,4 +1,4 @@
-"""Interfaz de consola (CLI + modo interactivo + aprendizaje incremental) para el enrutador local."""
+"""Console interface (CLI + interactive REPL + incremental learning) for the local AI router."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ _ANSI_RESET = "\033[0m"
 _ANSI_BOLD = "\033[1m"
 _ANSI_DIM = "\033[2m"
 _PRIORITY_COLORS = {
-    Priority.LOW: "\033[32m",     # Verde
-    Priority.MEDIUM: "\033[33m",  # Amarillo
-    Priority.HIGH: "\033[31m",    # Rojo
+    Priority.LOW: "\033[32m",     # Green
+    Priority.MEDIUM: "\033[33m",  # Yellow
+    Priority.HIGH: "\033[31m",    # Red
 }
 
 
@@ -38,7 +38,7 @@ def format_decision(
     only_priority: bool = False,
     use_color: bool = False,
 ) -> str:
-    """Formatea una RoutingDecision para impresión en consola."""
+    """Format a RoutingDecision for console output."""
     if only_priority:
         return decision.priority.value
 
@@ -58,25 +58,25 @@ def format_decision(
 
     cls = decision.classification
     lines = [
-        f"Prioridad : {priority_display}",
-        f"Puntaje   : {cls.score}/100  (confianza: {int(cls.confidence * 100)}% | {cls.elapsed_ms:.2f} ms)",
-        f"Motor     : {cls.analyzer_name}",
-        f"Ruta local: {decision.target.route_id} [{decision.target.profile}] {dim}({decision.provider_status}){reset}",
+        f"Priority  : {priority_display}",
+        f"Score     : {cls.score}/100  (confidence: {int(cls.confidence * 100)}% | {cls.elapsed_ms:.2f} ms)",
+        f"Engine    : {cls.analyzer_name}",
+        f"Local Tier: {decision.target.route_id} [{decision.target.profile}] {dim}({decision.provider_status}){reset}",
     ]
 
     if verbose:
         metrics_line = (
-            f"Métricas  : {cls.metrics['chars']} chars, {cls.metrics['words']} palabras, "
-            f"~{cls.metrics['estimated_tokens']} tokens, {cls.metrics['questions']} preguntas"
+            f"Metrics   : {cls.metrics['chars']} chars, {cls.metrics['words']} words, "
+            f"~{cls.metrics['estimated_tokens']} tokens, {cls.metrics['questions']} questions"
         )
         lines.append(metrics_line)
         if cls.signals:
-            lines.append("Señales   :")
+            lines.append("Signals   :")
             for signal in cls.signals:
                 signed_score = f"{signal.score:+d}" if signal.score != 0 else "info"
                 lines.append(f"  - [{signed_score:>4}] ({signal.category}) {signal.reason}")
         else:
-            lines.append("Señales   : Ninguna señal de complejidad/urgencia detectada (prioridad base).")
+            lines.append("Signals   : No complexity/urgency signals detected (baseline priority).")
 
     return "\n".join(lines)
 
@@ -85,18 +85,18 @@ def format_stats(router: AIRouter) -> str:
     stats = router.learning_stats()
     counts = stats["learned_counts"]
     return (
-        f"Modo activo       : {stats['mode']} ({stats['analyzer']})\n"
-        f"Memoria aprendida : {stats['learned_total']} ejemplos "
-        f"(BAJA: {counts[Priority.LOW.value]} | MEDIANA: {counts[Priority.MEDIUM.value]} | "
-        f"ALTA: {counts[Priority.HIGH.value]})\n"
-        f"Límite por clase  : {stats['max_per_priority']} (dedup coseno >= {stats['dedup_threshold']:.2f})\n"
-        f"Archivo memoria   : {stats['learned_file']}\n"
-        f"Cola de revisión  : {stats['pending_reviews']} casos dudosos pendientes ({stats['review_queue_file']})"
+        f"Active mode      : {stats['mode']} ({stats['analyzer']})\n"
+        f"Learned memory   : {stats['learned_total']} examples "
+        f"(LOW: {counts[Priority.LOW.value]} | MEDIUM: {counts[Priority.MEDIUM.value]} | "
+        f"HIGH: {counts[Priority.HIGH.value]})\n"
+        f"Per-class limit  : {stats['max_per_priority']} (cosine dedup >= {stats['dedup_threshold']:.2f})\n"
+        f"Memory file      : {stats['learned_file']}\n"
+        f"Review queue     : {stats['pending_reviews']} pending uncertain items ({stats['review_queue_file']})"
     )
 
 
 def _read_multiline(stdin: TextIO, stdout: TextIO) -> str:
-    stdout.write("Modo multilínea: pega tu contexto y escribe 'END' en una línea nueva para analizar.\n")
+    stdout.write("Multiline mode: paste your context and type 'END' on a new line to submit.\n")
     stdout.flush()
     lines: list[str] = []
     while True:
@@ -116,15 +116,15 @@ def run_review_session(
     stdout: TextIO = sys.stdout,
     stderr: TextIO = sys.stderr,
 ) -> int:
-    """Sesión guiada de Active Learning para validar casos con baja confianza."""
+    """Interactive Active Learning review session for low-confidence contexts."""
     items = router.pending_reviews()
     if not items:
-        stdout.write("No hay casos dudosos pendientes en la cola de revisión.\n\n")
+        stdout.write("No pending uncertain items in the review queue.\n\n")
         stdout.flush()
         return 0
 
-    stdout.write(f"=== Revisión guiada (Active Learning): {len(items)} caso(s) pendiente(s) ===\n")
-    stdout.write("Opciones: [1] BAJA  [2] MEDIANA  [3] ALTA  [d] Descartar  [s] Saltar  [q] Salir\n\n")
+    stdout.write(f"=== Guided Review (Active Learning): {len(items)} pending item(s) ===\n")
+    stdout.write("Options: [1] LOW  [2] MEDIUM  [3] HIGH  [d] Dismiss  [s] Skip  [q] Quit\n\n")
     stdout.flush()
 
     learned_count = 0
@@ -133,10 +133,10 @@ def run_review_session(
     for idx, item in enumerate(items, start=1):
         sim_str = f"{item.max_similarity:.2f}" if item.max_similarity is not None else "n/a"
         stdout.write(
-            f"[{idx}/{len(items)}] Predicción previa: {item.predicted_priority} "
+            f"[{idx}/{len(items)}] Previous prediction: {item.predicted_priority} "
             f"(score={item.score}, conf={int(item.confidence * 100)}%, sim={sim_str})\n"
-            f"  Texto: {item.text}\n"
-            f"  Clasificación correcta [1/2/3/d/s/q]> "
+            f"  Text: {item.text}\n"
+            f"  Correct priority [1/2/3/d/s/q]> "
         )
         stdout.flush()
 
@@ -145,15 +145,15 @@ def run_review_session(
             stdout.write("\n")
             break
         choice = answer.strip().lower()
-        if choice in {"q", "quit", "salir"}:
+        if choice in {"q", "quit", "exit"}:
             break
-        if choice in {"", "s", "skip", "saltar"}:
-            stdout.write("  -> Saltado.\n\n")
+        if choice in {"", "s", "skip"}:
+            stdout.write("  -> Skipped.\n\n")
             continue
-        if choice in {"d", "del", "descartar"}:
+        if choice in {"d", "del", "dismiss"}:
             router.dismiss_review(item.item_id)
             dismissed_count += 1
-            stdout.write("  -> Descartado de la cola.\n\n")
+            stdout.write("  -> Dismissed from queue.\n\n")
             continue
 
         try:
@@ -172,8 +172,8 @@ def run_review_session(
             stderr.flush()
 
     stdout.write(
-        f"Revisión finalizada: {learned_count} aprendido(s), {dismissed_count} descartado(s), "
-        f"{router.review_queue.count()} pendiente(s).\n\n"
+        f"Review finished: {learned_count} learned, {dismissed_count} dismissed, "
+        f"{router.review_queue.count()} pending.\n\n"
     )
     stdout.flush()
     return 0
@@ -189,24 +189,24 @@ def run_interactive(
     stdout: TextIO = sys.stdout,
     stderr: TextIO = sys.stderr,
 ) -> int:
-    """Ejecuta un bucle interactivo (REPL) en consola con aprendizaje en caliente."""
-    stdout.write(f"=== Enrutador de IA Local [modo: {router.mode}] ===\n")
+    """Run an interactive console REPL with hot incremental learning."""
+    stdout.write(f"=== PAI Local AI Router [mode: {router.mode}] ===\n")
     if router.mode in {"hybrid", "semantic"}:
-        stdout.write("Cargando modelo semántico ONNX local...\n")
+        stdout.write("Loading local ONNX semantic model...\n")
         stdout.flush()
         try:
             router.warmup()
         except RouterError as exc:
-            stderr.write(f"Error al cargar el modelo semántico: {exc}\n")
+            stderr.write(f"Failed to load semantic model: {exc}\n")
             return 1
         pending = router.review_queue.count()
         learned = router.learning_store.total_count()
         stdout.write(
-            f"Modelo listo (100% local | aprendidos: {learned} | cola revisión: {pending}).\n"
+            f"Model ready (100% local | learned: {learned} | review queue: {pending}).\n"
         )
 
     stdout.write(
-        "Comandos: :teach baja|media|alta, :review, :stats, :multi, :verbose, :json, :config, :help, :quit\n\n"
+        "Commands: :teach low|medium|high, :review, :stats, :multi, :verbose, :json, :config, :help, :quit\n\n"
     )
     stdout.flush()
 
@@ -214,14 +214,14 @@ def run_interactive(
 
     while True:
         try:
-            stdout.write("contexto> ")
+            stdout.write("context> ")
             stdout.flush()
             line = stdin.readline()
             if not line:
                 stdout.write("\n")
                 break
         except KeyboardInterrupt:
-            stdout.write("\nSaliendo...\n")
+            stdout.write("\nExiting...\n")
             break
 
         text = line.strip()
@@ -233,26 +233,26 @@ def run_interactive(
             break
         if lower == ":help":
             stdout.write(
-                "Comandos disponibles:\n"
-                "  :teach baja|media|alta [texto] -> enseña en caliente el último contexto (o el texto dado)\n"
-                "  :review                        -> revisa casos dudosos detectados automáticamente\n"
-                "  :stats                         -> muestra memoria aprendida y cola de revisión\n"
-                "  :multi                         -> ingresar texto de varias líneas (termina con END)\n"
-                "  :verbose                       -> activar/desactivar detalle de señales y métricas\n"
-                "  :json                          -> activar/desactivar salida en JSON\n"
-                "  :config                        -> mostrar configuración activa\n"
-                "  :quit                          -> salir\n\n"
+                "Available commands:\n"
+                "  :teach low|medium|high [text] -> hot-learn the last context (or provided text)\n"
+                "  :review                       -> review uncertain items captured automatically\n"
+                "  :stats                        -> show learned memory and review queue stats\n"
+                "  :multi                        -> multiline input mode (finish with END)\n"
+                "  :verbose                      -> toggle detailed signals and metrics\n"
+                "  :json                         -> toggle JSON output format\n"
+                "  :config                       -> show active configuration\n"
+                "  :quit                         -> exit\n\n"
             )
             stdout.flush()
             continue
         if lower == ":verbose":
             verbose = not verbose
-            stdout.write(f"Modo verbose: {'ON' if verbose else 'OFF'}\n\n")
+            stdout.write(f"Verbose mode: {'ON' if verbose else 'OFF'}\n\n")
             stdout.flush()
             continue
         if lower == ":json":
             as_json = not as_json
-            stdout.write(f"Salida JSON: {'ON' if as_json else 'OFF'}\n\n")
+            stdout.write(f"JSON output: {'ON' if as_json else 'OFF'}\n\n")
             stdout.flush()
             continue
         if lower == ":stats":
@@ -265,18 +265,18 @@ def run_interactive(
         if lower.startswith(":teach"):
             parts = text.split(maxsplit=2)
             if len(parts) < 2:
-                stdout.write("Uso: :teach baja|media|alta [texto opcional]\n\n")
+                stdout.write("Usage: :teach low|medium|high [optional text]\n\n")
                 stdout.flush()
                 continue
             target_text = parts[2].strip() if len(parts) >= 3 else (last_context or "")
             if not target_text:
-                stdout.write("No hay un contexto previo para enseñar. Envía uno primero o usa `:teach alta <texto>`.\n\n")
+                stdout.write("No previous context to teach. Send one first or use `:teach high <text>`.\n\n")
                 stdout.flush()
                 continue
             try:
                 priority = parse_priority_alias(parts[1])
                 outcome = router.learn(target_text, priority, source="teach")
-                stdout.write(f"{outcome.reason} (total aprendido en {priority.value}: {outcome.total_learned_in_class})\n\n")
+                stdout.write(f"{outcome.reason} (total learned in {priority.value}: {outcome.total_learned_in_class})\n\n")
                 stdout.flush()
             except RouterError as exc:
                 stderr.write(f"Error: {exc}\n\n")
@@ -285,13 +285,13 @@ def run_interactive(
         if lower == ":config":
             cfg = router.config
             stdout.write(
-                f"Configuración: {cfg.source_path} (v{cfg.version})\n"
-                f"Modo activo  : {router.mode}\n"
-                f"Umbrales     : BAJA < {cfg.thresholds.medium_min} | "
-                f"MEDIANA {cfg.thresholds.medium_min}-{cfg.thresholds.high_min - 1} | "
-                f"ALTA >= {cfg.thresholds.high_min}\n"
-                f"Analizador   : {router.analyzer.name}\n"
-                f"Proveedor    : {router.provider.status}\n\n"
+                f"Config     : {cfg.source_path} (v{cfg.version})\n"
+                f"Active mode: {router.mode}\n"
+                f"Thresholds : LOW < {cfg.thresholds.medium_min} | "
+                f"MEDIUM {cfg.thresholds.medium_min}-{cfg.thresholds.high_min - 1} | "
+                f"HIGH >= {cfg.thresholds.high_min}\n"
+                f"Analyzer   : {router.analyzer.name}\n"
+                f"Provider   : {router.provider.status}\n\n"
             )
             stdout.flush()
             continue
@@ -310,7 +310,7 @@ def run_interactive(
             stdout.write(output + "\n")
             if router.last_queued_for_review and not as_json:
                 stdout.write(
-                    "  [Active Learning] Confianza baja -> guardado en cola (:review) o corrige ahora con `:teach baja|media|alta`.\n"
+                    "  [Active Learning] Low confidence -> queued for review (:review) or teach now with `:teach low|medium|high`.\n"
                 )
             stdout.write("\n")
             stdout.flush()
@@ -324,84 +324,84 @@ def run_interactive(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ai-router",
-        description="Enrutador de IA local: clasifica contexto en BAJA, MEDIANA o ALTA PRIORIDAD.",
+        description="PAI Local AI Router: classifies context into LOW, MEDIUM, or HIGH PRIORITY.",
     )
     parser.add_argument(
         "context",
         nargs="?",
-        help="Texto de contexto a analizar. Si se omite, lee de --file, stdin o abre modo interactivo.",
+        help="Context text to analyze. If omitted, reads from --file, stdin, or starts interactive mode.",
     )
     parser.add_argument(
         "-m",
         "--mode",
         choices=VALID_MODES,
         default="auto",
-        help="Modo de análisis: auto (híbrido si ONNX está disponible), hybrid, semantic o heuristic.",
+        help="Analysis mode: auto (hybrid if ONNX is available), hybrid, semantic, or heuristic.",
     )
     parser.add_argument(
         "-f",
         "--file",
         type=Path,
-        help="Ruta a un archivo de texto con el contexto a analizar.",
+        help="Path to a text file containing the context to analyze.",
     )
     parser.add_argument(
         "-c",
         "--config",
         type=Path,
-        help="Ruta a un archivo rules.json personalizado.",
+        help="Path to a custom rules.json file.",
     )
     parser.add_argument(
         "-e",
         "--examples",
         type=Path,
-        help="Ruta a un archivo semantic_examples.json personalizado.",
+        help="Path to a custom semantic_examples.json file.",
     )
     parser.add_argument(
         "--learned",
         type=Path,
-        help="Ruta a un archivo learned_examples.json personalizado.",
+        help="Path to a custom learned_examples.json file.",
     )
     parser.add_argument(
         "--teach",
-        metavar="PRIORIDAD",
-        help="Enseña el contexto dado (o --file) bajo la prioridad indicada: baja, media o alta.",
+        metavar="PRIORITY",
+        help="Teach the given context (or --file) under the specified priority: low, medium, or high.",
     )
     parser.add_argument(
         "--review",
         action="store_true",
-        help="Abre la revisión interactiva de casos dudosos pendientes (Active Learning).",
+        help="Start interactive Active Learning review for pending uncertain items.",
     )
     parser.add_argument(
         "--stats",
         action="store_true",
-        help="Muestra estadísticas de la memoria aprendida y la cola de revisión.",
+        help="Show learned memory and review queue statistics.",
     )
     parser.add_argument(
         "--no-auto-review",
         action="store_true",
-        help="Desactiva el guardado automático de casos con baja confianza en la cola de revisión.",
+        help="Disable automatic queueing of low-confidence contexts into the review queue.",
     )
     parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
-        help="Muestra el desglose de señales detectadas y métricas del texto.",
+        help="Display detected signals and text metrics breakdown.",
     )
     parser.add_argument(
         "--json",
         dest="as_json",
         action="store_true",
-        help="Imprime el resultado completo en formato JSON.",
+        help="Print the full routing decision as JSON.",
     )
     parser.add_argument(
         "--only-priority",
         action="store_true",
-        help="Imprime únicamente la etiqueta de prioridad (útil para scripts).",
+        help="Print only the priority label (useful for shell scripts).",
     )
     parser.add_argument(
         "--no-color",
         action="store_true",
-        help="Desactiva colores ANSI en consola.",
+        help="Disable ANSI colors in console output.",
     )
     return parser
 
@@ -425,7 +425,7 @@ def main(
             auto_capture_uncertain=not args.no_auto_review,
         )
     except RouterError as exc:
-        stderr.write(f"Error de configuración: {exc}\n")
+        stderr.write(f"Configuration error: {exc}\n")
         return 2
 
     if router.fallback_notice and not args.only_priority and not args.as_json:
@@ -445,18 +445,18 @@ def main(
             try:
                 text = args.file.read_text(encoding="utf-8")
             except OSError as exc:
-                stderr.write(f"No se pudo leer el archivo '{args.file}': {exc}\n")
+                stderr.write(f"Failed to read file '{args.file}': {exc}\n")
                 return 1
         elif args.context is not None:
             text = args.context
         else:
-            stderr.write("Error: --teach requiere un texto o --file.\n")
+            stderr.write("Error: --teach requires a text argument or --file.\n")
             return 1
 
         try:
             priority = parse_priority_alias(args.teach)
             outcome = router.learn(text, priority, source="cli-teach")
-            stdout.write(f"{outcome.reason} (total en {priority.value}: {outcome.total_learned_in_class})\n")
+            stdout.write(f"{outcome.reason} (total in {priority.value}: {outcome.total_learned_in_class})\n")
             return 0
         except RouterError as exc:
             stderr.write(f"Error: {exc}\n")
@@ -464,12 +464,12 @@ def main(
 
     use_color = _supports_color(stdout, disable_color=args.no_color)
 
-    # 1. Entrada desde archivo
+    # 1. File input
     if args.file is not None:
         try:
             text = args.file.read_text(encoding="utf-8")
         except OSError as exc:
-            stderr.write(f"No se pudo leer el archivo '{args.file}': {exc}\n")
+            stderr.write(f"Failed to read file '{args.file}': {exc}\n")
             return 1
         return _execute_single(
             router,
@@ -482,7 +482,7 @@ def main(
             stderr=stderr,
         )
 
-    # 2. Entrada directa por argumento posicional
+    # 2. Direct positional argument
     if args.context is not None:
         return _execute_single(
             router,
@@ -495,7 +495,7 @@ def main(
             stderr=stderr,
         )
 
-    # 3. Entrada por tubería (stdin no interactivo)
+    # 3. Piped stdin input
     if not (hasattr(stdin, "isatty") and stdin.isatty()):
         piped = stdin.read()
         if piped.strip():
@@ -510,7 +510,7 @@ def main(
                 stderr=stderr,
             )
 
-    # 4. Modo interactivo en consola
+    # 4. Interactive console REPL
     return run_interactive(
         router,
         verbose=args.verbose,

@@ -1,4 +1,4 @@
-"""Persistencia ligera para aprendizaje incremental y cola de revisión (Active Learning)."""
+"""Lightweight persistence for incremental learning and Active Learning review queue."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _utc_now_iso() -> str:
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
-    """Escritura atómica (archivo temporal + os.replace) para evitar corrupción ante cortes."""
+    """Write atomically via temp file + os.replace to prevent corruption on interrupts."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     tmp_path.write_text(content, encoding="utf-8")
@@ -30,29 +30,35 @@ def _atomic_write_text(path: Path, content: str) -> None:
 
 
 def parse_priority_alias(raw: str) -> Priority:
-    """Convierte alias cortos del usuario (baja/1, media/2, alta/3) en Priority."""
+    """Parse English or Spanish priority aliases (low/1, medium/2, high/3) into Priority."""
     key = raw.strip().lower()
     mapping = {
         "1": Priority.LOW,
-        "baja": Priority.LOW,
         "low": Priority.LOW,
+        "low priority": Priority.LOW,
+        "l": Priority.LOW,
+        "baja": Priority.LOW,
         "b": Priority.LOW,
         "baja prioridad": Priority.LOW,
         "2": Priority.MEDIUM,
+        "medium": Priority.MEDIUM,
+        "med": Priority.MEDIUM,
+        "medium priority": Priority.MEDIUM,
+        "m": Priority.MEDIUM,
         "media": Priority.MEDIUM,
         "mediana": Priority.MEDIUM,
-        "medium": Priority.MEDIUM,
-        "m": Priority.MEDIUM,
         "mediana prioridad": Priority.MEDIUM,
         "3": Priority.HIGH,
-        "alta": Priority.HIGH,
         "high": Priority.HIGH,
+        "high priority": Priority.HIGH,
+        "h": Priority.HIGH,
+        "alta": Priority.HIGH,
         "a": Priority.HIGH,
         "alta prioridad": Priority.HIGH,
     }
     if key not in mapping:
         raise InvalidInputError(
-            f"Prioridad desconocida '{raw}'. Usa: baja (1), media (2) o alta (3)."
+            f"Unknown priority '{raw}'. Use: low (1), medium (2), or high (3)."
         )
     return mapping[key]
 
@@ -119,7 +125,7 @@ class ReviewItem:
 
 
 class LearningStore:
-    """Almacena ejemplos aprendidos por el usuario aparte de los ejemplos base."""
+    """Stores user-validated examples separately from base reference examples."""
 
     def __init__(
         self,
@@ -152,10 +158,10 @@ class LearningStore:
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise ConfigError(f"No se pudo leer '{self._path}': {exc}") from exc
+            raise ConfigError(f"Failed to read '{self._path}': {exc}") from exc
 
         if not isinstance(raw, dict):
-            raise ConfigError(f"Formato inválido en '{self._path}'.")
+            raise ConfigError(f"Invalid format in '{self._path}'.")
 
         if isinstance(raw.get("max_per_priority"), int) and raw["max_per_priority"] >= 10:
             self._max_per_priority = raw["max_per_priority"]
@@ -228,9 +234,9 @@ class LearningStore:
     def add(self, text: str, priority: Priority, *, source: str = "teach") -> bool:
         cleaned = text.strip()
         if not cleaned:
-            raise InvalidInputError("No se puede aprender un texto vacío.")
+            raise InvalidInputError("Cannot learn an empty context.")
 
-        # Si el mismo texto existía en otra prioridad (corrección), lo movemos a la nueva prioridad.
+        # If the exact text already existed under another priority (correction), move it.
         norm = " ".join(cleaned.lower().split())
         for other in Priority:
             if other != priority:
@@ -251,7 +257,7 @@ class LearningStore:
 
 
 class ReviewQueue:
-    """Cola local ligera (JSONL) de contextos con baja confianza para revisión humana."""
+    """Lightweight local JSONL queue storing low-confidence contexts for human review."""
 
     def __init__(
         self,

@@ -1,4 +1,4 @@
-"""Orquestador principal del enrutador de IA local con aprendizaje incremental."""
+"""Main orchestrator for the local AI router with incremental Active Learning."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ VALID_MODES = ("auto", "hybrid", "semantic", "heuristic")
 
 
 class AIRouter:
-    """Coordina análisis local, enrutamiento, aprendizaje incremental y cola de revisión."""
+    """Coordinate local analysis, priority routing, incremental learning, and review queue."""
 
     def __init__(
         self,
@@ -69,7 +69,7 @@ class AIRouter:
         normalized_mode = mode.strip().lower()
         if normalized_mode not in VALID_MODES:
             raise ConfigError(
-                f"Modo inválido '{mode}'. Opciones válidas: {', '.join(VALID_MODES)}."
+                f"Invalid mode '{mode}'. Valid options: {', '.join(VALID_MODES)}."
             )
 
         if normalized_mode == "heuristic":
@@ -77,8 +77,8 @@ class AIRouter:
 
         if normalized_mode == "auto" and not is_fastembed_available():
             notice = (
-                "Aviso: 'fastembed' no está instalado en este intérprete; "
-                "usando modo heurístico. Para el modo híbrido ONNX ejecuta `.venv/bin/python main.py`."
+                "Notice: 'fastembed' is not installed in this interpreter; "
+                "falling back to heuristic mode. For hybrid ONNX mode, run `.venv/bin/python main.py`."
             )
             return HeuristicAnalyzer(self._config), "heuristic", notice
 
@@ -114,7 +114,7 @@ class AIRouter:
         review_queue_path: str | Path | None = None,
         auto_capture_uncertain: bool = True,
     ) -> AIRouter:
-        """Crea un enrutador cargando un archivo JSON de reglas personalizado."""
+        """Create a router from a custom JSON rules configuration file."""
         cfg = load_config(path) if path is not None else load_config()
         return cls(
             config=cfg,
@@ -158,13 +158,13 @@ class AIRouter:
         return self._last_queued_for_review
 
     def warmup(self) -> None:
-        """Precarga recursos del analizador activo (modelo e índice ONNX si aplica)."""
+        """Preload active analyzer resources (ONNX model and semantic index if enabled)."""
         warmup_fn = getattr(self._analyzer, "warmup", None)
         if callable(warmup_fn):
             warmup_fn()
 
     def route(self, context: str) -> RoutingDecision:
-        """Analiza el contexto localmente, decide la ruta y captura dudas para Active Learning."""
+        """Analyze context locally, resolve route target, and capture uncertain items for review."""
         classification = self._analyzer.analyze(context)
         target = self._config.routes[classification.priority]
         self._provider.prepare_dispatch(context, target)
@@ -205,7 +205,7 @@ class AIRouter:
         source: str = "teach",
         review_item_id: str | None = None,
     ) -> LearnOutcome:
-        """Enseña un ejemplo validado al enrutador (actualización en caliente si usa ONNX)."""
+        """Teach a validated example to the router (hot-updated in memory for ONNX modes)."""
         learn_fn = getattr(self._analyzer, "learn", None)
         if callable(learn_fn):
             outcome = learn_fn(context, priority, source=source)
@@ -215,14 +215,14 @@ class AIRouter:
                 added=added,
                 priority=priority,
                 reason=(
-                    f"Guardado en '{self._learning_store.path.name}' para cuando uses modo híbrido/semántico."
+                    f"Saved to '{self._learning_store.path.name}' for future hybrid/semantic runs."
                     if added
-                    else f"El ejemplo ya existía en {priority.value}."
+                    else f"Example already exists in {priority.value}."
                 ),
                 total_learned_in_class=self._learning_store.counts()[priority],
             )
         else:
-            raise RouterError("El analizador activo no soporta aprendizaje incremental.")
+            raise RouterError("The active analyzer does not support incremental learning.")
 
         if review_item_id is not None:
             self._review_queue.remove(review_item_id)
