@@ -1,0 +1,50 @@
+{
+  "version": "1.0",
+  "default_provider": "dry-run",
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434",
+    "timeout_seconds": 90,
+    "default_keep_alive": "2m",
+    "tiers": {
+      "LOW PRIORITY": {
+        "enabled": true,
+        "model": "qwen2.5:1.5b",
+        "fallback_models": [
+          "qwen2.5:0.5b"
+        ],
+        "keep_alive": "3m",
+        "temperature": 0.2,
+        "num_ctx": 2048,
+        "max_tokens": 512,
+        "system_prompt": "You are PAI (Personal Artificial Intelligence), a fast and accurate local assistant for a software developer. Reply in the same language as the user (Spanish or English). Keep answers concise, direct, and factual. Never invent facts, APIs, or versions you are not sure about—say when you do not know."
+      },
+      "MEDIUM PRIORITY": {
+        "enabled": false,
+        "model": "qwen2.5-coder:3b",
+        "fallback_models": [
+          "qwen2.5:3b",
+          "qwen2.5:1.5b"
+        ],
+        "keep_alive": "2m",
+        "temperature": 0.3,
+        "num_ctx": 4096,
+        "max_tokens": 1024,
+        "system_prompt": "You are PAI, a local software engineering assistant. Reply in the same language as the user. Provide clear, well-structured answers with clean code examples when helpful. Never fabricate APIs or facts."
+      },
+      "HIGH PRIORITY": {
+        "enabled": false,
+        "model": "qwen2.5-coder:7b",
+        "fallback_models": [
+          "qwen2.5:7b",
+          "qwen2.5-coder:3b",
+          "qwen2.5:1.5b"
+        ],
+        "keep_alive": "90s",
+        "temperature": 0.25,
+        "num_ctx": 4096,
+        "max_tokens": 2048,
+        "system_prompt": "You are PAI, a senior local software architect and reasoning assistant. Reply in the same language as the user. Think rigorously step by step, highlight trade-offs and edge cases, and clearly state assumptions instead of guessing."
+      }
+    }
+  }
+}

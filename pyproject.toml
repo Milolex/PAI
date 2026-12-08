@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-ai-router"
-version = "0.3.0"
+version = "0.4.0"
 description = "100% local, offline, open-source hybrid AI router (heuristics + ONNX embeddings + active learning) — core foundation of PAI."
 readme = "README.md"
 requires-python = ">=3.9"

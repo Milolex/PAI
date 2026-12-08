@@ -11,7 +11,7 @@ from local_ai_router.analyzers import (
     load_semantic_config,
 )
 from local_ai_router.config import RouterConfig, load_config
-from local_ai_router.exceptions import ConfigError, InvalidInputError, RouterError
+from local_ai_router.exceptions import ConfigError, InvalidInputError, ProviderError, RouterError
 from local_ai_router.learning import (
     LearningStore,
     LearnOutcome,
@@ -22,9 +22,19 @@ from local_ai_router.learning import (
 from local_ai_router.models import (
     ClassificationResult,
     Priority,
+    ProviderResponse,
     RouteTarget,
     RoutingDecision,
     Signal,
+)
+from local_ai_router.providers import (
+    LocalDryRunProvider,
+    OllamaConfig,
+    OllamaProvider,
+    OllamaTierConfig,
+    ProvidersConfig,
+    RouteProvider,
+    load_providers_config,
 )
 from local_ai_router.router import AIRouter
 
@@ -40,9 +50,17 @@ __all__ = [
     "InvalidInputError",
     "LearnOutcome",
     "LearningStore",
+    "LocalDryRunProvider",
+    "OllamaConfig",
+    "OllamaProvider",
+    "OllamaTierConfig",
     "Priority",
+    "ProviderError",
+    "ProviderResponse",
+    "ProvidersConfig",
     "ReviewItem",
     "ReviewQueue",
+    "RouteProvider",
     "RouteTarget",
     "RouterConfig",
     "RouterError",
@@ -51,8 +69,9 @@ __all__ = [
     "SemanticConfig",
     "Signal",
     "load_config",
+    "load_providers_config",
     "load_semantic_config",
     "parse_priority_alias",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

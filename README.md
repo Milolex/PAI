@@ -87,9 +87,22 @@ Interactive commands:
 - `:multi` — multiline input mode (type `END` on a new line to submit).
 - `:verbose` / `:json` / `:config` / `:help` / `:quit`.
 
+### Local LLM Responses via Native Ollama (Tier `LOW PRIORITY`)
+```bash
+# 1. Install Ollama natively on macOS (https://ollama.com/download) and pull the lightweight model
+ollama pull qwen2.5:1.5b
+
+# 2. Verify Ollama connection and tier mapping
+.venv/bin/python main.py --provider ollama --models
+
+# 3. Start interactive mode with live token streaming for LOW PRIORITY prompts
+.venv/bin/python main.py --provider ollama -v
+```
+
 ### Direct CLI Commands
 ```bash
 .venv/bin/python main.py -v "Your context here"
+.venv/bin/python main.py --provider ollama -v "What does HTTP 404 mean?"
 .venv/bin/python main.py --json "Your context here"
 .venv/bin/python main.py --only-priority --no-auto-review "Hello"
 .venv/bin/python main.py --mode heuristic -v "Your context here"

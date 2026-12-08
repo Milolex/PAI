@@ -1,0 +1,174 @@
+"""Unit tests for providers.json configuration and local OllamaProvider (mocked HTTP)."""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import sys
+import unittest
+import urllib.error
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from local_ai_router.exceptions import ConfigError, ProviderError
+from local_ai_router.models import Priority
+from local_ai_router.providers.config import (
+    DEFAULT_PROVIDERS_CONFIG_PATH,
+    load_providers_config,
+    load_providers_config_from_dict,
+)
+from local_ai_router.providers.ollama import OllamaProvider
+from local_ai_router.router import AIRouter
+
+
+class _FakeHTTPResponse:
+    """Minimal context-manager mock for urllib.request.urlopen responses."""
+
+    def __init__(self, body_bytes: bytes) -> None:
+        self._stream = io.BytesIO(body_bytes)
+
+    def read(self) -> bytes:
+        return self._stream.read()
+
+    def __iter__(self):
+        return iter(self._stream)
+
+    def __enter__(self) -> _FakeHTTPResponse:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return False
+
+
+class TestProvidersConfig(unittest.TestCase):
+    def test_loads_default_providers_config(self) -> None:
+        cfg = load_providers_config()
+        self.assertEqual(cfg.default_provider, "dry-run")
+        self.assertTrue(cfg.ollama.tiers[Priority.LOW].enabled)
+        self.assertFalse(cfg.ollama.tiers[Priority.MEDIUM].enabled)
+        self.assertFalse(cfg.ollama.tiers[Priority.HIGH].enabled)
+        self.assertEqual(cfg.ollama.tiers[Priority.LOW].model, "qwen2.5:1.5b")
+
+    def test_rejects_invalid_base_url(self) -> None:
+        raw = json.loads(DEFAULT_PROVIDERS_CONFIG_PATH.read_text(encoding="utf-8"))
+        broken = copy.deepcopy(raw)
+        broken["ollama"]["base_url"] = "ftp://localhost:11434"
+        with self.assertRaises(ConfigError):
+            load_providers_config_from_dict(broken)
+
+    def test_rejects_missing_tier(self) -> None:
+        raw = json.loads(DEFAULT_PROVIDERS_CONFIG_PATH.read_text(encoding="utf-8"))
+        broken = copy.deepcopy(raw)
+        del broken["ollama"]["tiers"]["HIGH PRIORITY"]
+        with self.assertRaises(ConfigError):
+            load_providers_config_from_dict(broken)
+
+
+class TestOllamaProvider(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ollama_cfg = load_providers_config().ollama
+
+    def test_streaming_generation_for_enabled_low_tier(self) -> None:
+        captured_requests: list[dict[str, Any]] = []
+
+        def fake_urlopen(req, timeout=None):
+            if req.full_url.endswith("/api/tags"):
+                payload = {"models": [{"name": "qwen2.5:1.5b"}]}
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+            if req.full_url.endswith("/api/chat"):
+                captured_requests.append(json.loads(req.data.decode("utf-8")))
+                lines = [
+                    json.dumps({"message": {"content": "Hello "}, "done": False}),
+                    json.dumps({"message": {"content": "world!"}, "done": False}),
+                    json.dumps(
+                        {
+                            "message": {"content": ""},
+                            "done": True,
+                            "prompt_eval_count": 24,
+                            "eval_count": 4,
+                        }
+                    ),
+                ]
+                return _FakeHTTPResponse(("\n".join(lines) + "\n").encode("utf-8"))
+            raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+        provider = OllamaProvider(config=self.ollama_cfg, urlopen_fn=fake_urlopen)
+        router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
+
+        streamed: list[str] = []
+        decision, response = router.execute("Hello", on_token=streamed.append)
+
+        self.assertEqual(decision.priority, Priority.LOW)
+        self.assertEqual(streamed, ["Hello ", "world!"])
+        self.assertEqual(response.content, "Hello world!")
+        self.assertEqual(response.model, "qwen2.5:1.5b")
+        self.assertFalse(response.used_fallback)
+        self.assertFalse(response.skipped)
+        self.assertEqual(response.prompt_tokens, 24)
+        self.assertEqual(response.completion_tokens, 4)
+        self.assertEqual(captured_requests[0]["keep_alive"], "3m")
+
+    def test_uses_fallback_model_when_primary_not_installed(self) -> None:
+        def fake_urlopen(req, timeout=None):
+            if req.full_url.endswith("/api/tags"):
+                payload = {"models": [{"name": "qwen2.5:0.5b"}]}
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+            if req.full_url.endswith("/api/chat"):
+                payload = {
+                    "message": {"content": "Quick fallback reply."},
+                    "done": True,
+                    "prompt_eval_count": 12,
+                    "eval_count": 3,
+                }
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+            raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+        provider = OllamaProvider(config=self.ollama_cfg, urlopen_fn=fake_urlopen)
+        router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
+
+        _, response = router.execute("Hello")
+        self.assertEqual(response.model, "qwen2.5:0.5b")
+        self.assertTrue(response.used_fallback)
+        self.assertEqual(response.content, "Quick fallback reply.")
+
+    def test_skips_disabled_tiers_cleanly_without_calling_ollama(self) -> None:
+        def fail_if_called(req, timeout=None):
+            raise AssertionError("HTTP should not be called for disabled tiers.")
+
+        provider = OllamaProvider(config=self.ollama_cfg, urlopen_fn=fail_if_called)
+        router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
+
+        decision, response = router.execute("Compare PostgreSQL and MySQL and summarize pros and cons.")
+        self.assertEqual(decision.priority, Priority.MEDIUM)
+        self.assertTrue(response.skipped)
+        self.assertIn("not enabled yet", response.content)
+
+    def test_helpful_error_when_no_model_installed(self) -> None:
+        def fake_urlopen(req, timeout=None):
+            return _FakeHTTPResponse(json.dumps({"models": []}).encode("utf-8"))
+
+        provider = OllamaProvider(config=self.ollama_cfg, urlopen_fn=fake_urlopen)
+        router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
+
+        with self.assertRaises(ProviderError) as ctx:
+            router.execute("Hello")
+        self.assertIn("ollama pull qwen2.5:1.5b", str(ctx.exception))
+
+    def test_helpful_error_when_ollama_server_unreachable(self) -> None:
+        def offline_urlopen(req, timeout=None):
+            raise urllib.error.URLError("Connection refused")
+
+        provider = OllamaProvider(config=self.ollama_cfg, urlopen_fn=offline_urlopen)
+        self.assertFalse(provider.is_available())
+
+        router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
+        with self.assertRaises(ProviderError) as ctx:
+            router.execute("Hello")
+        self.assertIn("not reachable", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

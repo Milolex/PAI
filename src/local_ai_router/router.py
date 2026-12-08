@@ -18,10 +18,13 @@ from local_ai_router.learning import (
     ReviewItem,
     ReviewQueue,
 )
-from local_ai_router.models import Priority, RoutingDecision
-from local_ai_router.providers.base import LocalDryRunProvider, RouteProvider
+from local_ai_router.models import Priority, ProviderResponse, RoutingDecision
+from local_ai_router.providers.base import LocalDryRunProvider, RouteProvider, TokenCallback
+from local_ai_router.providers.config import load_providers_config
+from local_ai_router.providers.ollama import OllamaProvider
 
 VALID_MODES = ("auto", "hybrid", "semantic", "heuristic")
+VALID_PROVIDERS = ("dry-run", "ollama")
 
 
 class AIRouter:
@@ -34,6 +37,8 @@ class AIRouter:
         provider: RouteProvider | None = None,
         *,
         mode: str = "auto",
+        provider_name: str | None = None,
+        providers_config_path: str | Path | None = None,
         examples_path: str | Path | None = None,
         learned_path: str | Path | None = None,
         review_queue_path: str | Path | None = None,
@@ -42,7 +47,10 @@ class AIRouter:
         review_similarity_threshold: float = 0.38,
     ) -> None:
         self._config = config or load_config()
-        self._provider = provider or LocalDryRunProvider()
+        self._provider = provider or self._build_provider(
+            provider_name=provider_name,
+            providers_config_path=providers_config_path,
+        )
         self._learning_store = LearningStore(learned_path)
         self._review_queue = ReviewQueue(review_queue_path)
         self._auto_capture_uncertain = auto_capture_uncertain
@@ -59,6 +67,22 @@ class AIRouter:
                 mode=mode,
                 examples_path=examples_path,
             )
+
+    def _build_provider(
+        self,
+        *,
+        provider_name: str | None,
+        providers_config_path: str | Path | None,
+    ) -> RouteProvider:
+        selected = (provider_name or "dry-run").strip().lower()
+        if selected not in VALID_PROVIDERS:
+            raise ConfigError(
+                f"Invalid provider '{provider_name}'. Valid options: {', '.join(VALID_PROVIDERS)}."
+            )
+        if selected == "dry-run":
+            return LocalDryRunProvider()
+        providers_cfg = load_providers_config(providers_config_path)
+        return OllamaProvider(config=providers_cfg.ollama)
 
     def _build_analyzer(
         self,
@@ -109,6 +133,8 @@ class AIRouter:
         path: str | Path | None = None,
         *,
         mode: str = "auto",
+        provider_name: str | None = None,
+        providers_config_path: str | Path | None = None,
         examples_path: str | Path | None = None,
         learned_path: str | Path | None = None,
         review_queue_path: str | Path | None = None,
@@ -119,6 +145,8 @@ class AIRouter:
         return cls(
             config=cfg,
             mode=mode,
+            provider_name=provider_name,
+            providers_config_path=providers_config_path,
             examples_path=examples_path,
             learned_path=learned_path,
             review_queue_path=review_queue_path,
@@ -186,6 +214,17 @@ class AIRouter:
             target=target,
             provider_status=self._provider.status,
         )
+
+    def execute(
+        self,
+        context: str,
+        *,
+        on_token: TokenCallback | None = None,
+    ) -> tuple[RoutingDecision, ProviderResponse]:
+        """Route the context and invoke the active provider to generate a response."""
+        decision = self.route(context)
+        response = self._provider.generate(context, decision, on_token=on_token)
+        return decision, response
 
     def _should_queue_for_review(self, context: str, classification: Any) -> bool:
         if self._learning_store.has_exact(context):

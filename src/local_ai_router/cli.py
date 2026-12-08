@@ -1,4 +1,4 @@
-"""Console interface (CLI + interactive REPL + incremental learning) for the local AI router."""
+"""Console interface (CLI + interactive REPL + incremental learning + local Ollama streaming)."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ from typing import Sequence, TextIO
 
 from local_ai_router.exceptions import RouterError
 from local_ai_router.learning import parse_priority_alias
-from local_ai_router.models import Priority, RoutingDecision
-from local_ai_router.router import VALID_MODES, AIRouter
+from local_ai_router.models import Priority, ProviderResponse, RoutingDecision
+from local_ai_router.providers.ollama import OllamaProvider
+from local_ai_router.router import VALID_MODES, VALID_PROVIDERS, AIRouter
 
 _ANSI_RESET = "\033[0m"
 _ANSI_BOLD = "\033[1m"
@@ -81,11 +82,22 @@ def format_decision(
     return "\n".join(lines)
 
 
+def _format_response_footer(response: ProviderResponse) -> str:
+    parts = [f"model={response.model}", f"{response.elapsed_ms:.0f} ms"]
+    if response.used_fallback:
+        parts.append("fallback")
+    if response.completion_tokens is not None and response.elapsed_ms > 0:
+        tok_s = response.completion_tokens / (response.elapsed_ms / 1000.0)
+        parts.append(f"{response.completion_tokens} tok ({tok_s:.1f} tok/s)")
+    return f"  [{' | '.join(parts)}]"
+
+
 def format_stats(router: AIRouter) -> str:
     stats = router.learning_stats()
     counts = stats["learned_counts"]
     return (
         f"Active mode      : {stats['mode']} ({stats['analyzer']})\n"
+        f"Active provider  : {router.provider.status}\n"
         f"Learned memory   : {stats['learned_total']} examples "
         f"(LOW: {counts[Priority.LOW.value]} | MEDIUM: {counts[Priority.MEDIUM.value]} | "
         f"HIGH: {counts[Priority.HIGH.value]})\n"
@@ -93,6 +105,30 @@ def format_stats(router: AIRouter) -> str:
         f"Memory file      : {stats['learned_file']}\n"
         f"Review queue     : {stats['pending_reviews']} pending uncertain items ({stats['review_queue_file']})"
     )
+
+
+def _format_models(router: AIRouter) -> str:
+    if not isinstance(router.provider, OllamaProvider):
+        return (
+            f"Current provider is '{router.provider.name}' ({router.provider.status}). "
+            "Start with `--provider ollama` to inspect local Ollama models."
+        )
+    lines = [f"Ollama server: {router.provider.config.base_url}"]
+    try:
+        installed = router.provider.list_installed_models(timeout=2.5)
+        lines.append(
+            "Installed    : " + (", ".join(installed) if installed else "(none — run `ollama pull qwen2.5:1.5b`)")
+        )
+    except RouterError as exc:
+        lines.append(f"Installed    : unavailable ({exc})")
+
+    lines.append("Tier mapping :")
+    for priority in Priority:
+        tier = router.provider.config.tiers[priority]
+        state = "ENABLED " if tier.enabled else "disabled"
+        fb = f" | fallback: {', '.join(tier.fallback_models)}" if tier.fallback_models else ""
+        lines.append(f"  - {priority.value:<15} [{state}] -> {tier.model} (keep_alive={tier.keep_alive}{fb})")
+    return "\n".join(lines)
 
 
 def _read_multiline(stdin: TextIO, stdout: TextIO) -> str:
@@ -179,18 +215,93 @@ def run_review_session(
     return 0
 
 
+def _render_execution(
+    router: AIRouter,
+    text: str,
+    *,
+    verbose: bool,
+    as_json: bool,
+    only_priority: bool,
+    use_color: bool,
+    stream: bool,
+    stdout: TextIO,
+) -> None:
+    if only_priority or router.provider.name == "dry-run":
+        decision = router.route(text)
+        stdout.write(
+            format_decision(
+                decision,
+                verbose=verbose,
+                as_json=as_json,
+                only_priority=only_priority,
+                use_color=use_color,
+            )
+            + "\n"
+        )
+        return
+
+    if as_json:
+        decision, response = router.execute(text, on_token=None)
+        payload = {
+            "decision": decision.to_dict(),
+            "response": response.to_dict(),
+        }
+        stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        return
+
+    decision = router.route(text)
+    stdout.write(
+        format_decision(
+            decision,
+            verbose=verbose,
+            as_json=False,
+            only_priority=False,
+            use_color=use_color,
+        )
+        + "\n"
+    )
+    stdout.flush()
+
+    if stream:
+        started_stream = False
+
+        def _on_token(chunk: str) -> None:
+            nonlocal started_stream
+            if not started_stream:
+                stdout.write("\nResponse  :\n")
+                started_stream = True
+            stdout.write(chunk)
+            stdout.flush()
+
+        response = router.provider.generate(text, decision, on_token=_on_token)
+        if response.skipped:
+            stdout.write(f"\n{response.content}\n")
+        elif started_stream:
+            stdout.write("\n" + _format_response_footer(response) + "\n")
+        elif response.content:
+            stdout.write(f"\nResponse  :\n{response.content}\n{_format_response_footer(response)}\n")
+    else:
+        response = router.provider.generate(text, decision, on_token=None)
+        if response.skipped:
+            stdout.write(f"\n{response.content}\n")
+        else:
+            stdout.write(f"\nResponse  :\n{response.content}\n{_format_response_footer(response)}\n")
+    stdout.flush()
+
+
 def run_interactive(
     router: AIRouter,
     *,
     verbose: bool = False,
     as_json: bool = False,
     use_color: bool = False,
+    stream: bool = True,
     stdin: TextIO = sys.stdin,
     stdout: TextIO = sys.stdout,
     stderr: TextIO = sys.stderr,
 ) -> int:
-    """Run an interactive console REPL with hot incremental learning."""
-    stdout.write(f"=== PAI Local AI Router [mode: {router.mode}] ===\n")
+    """Run an interactive console REPL with hot incremental learning and optional local Ollama."""
+    stdout.write(f"=== PAI Local AI Router [mode: {router.mode} | provider: {router.provider.name}] ===\n")
     if router.mode in {"hybrid", "semantic"}:
         stdout.write("Loading local ONNX semantic model...\n")
         stdout.flush()
@@ -206,7 +317,7 @@ def run_interactive(
         )
 
     stdout.write(
-        "Commands: :teach low|medium|high, :review, :stats, :multi, :verbose, :json, :config, :help, :quit\n\n"
+        "Commands: :teach low|medium|high, :review, :stats, :models, :multi, :verbose, :json, :config, :help, :quit\n\n"
     )
     stdout.flush()
 
@@ -237,6 +348,7 @@ def run_interactive(
                 "  :teach low|medium|high [text] -> hot-learn the last context (or provided text)\n"
                 "  :review                       -> review uncertain items captured automatically\n"
                 "  :stats                        -> show learned memory and review queue stats\n"
+                "  :models                       -> show Ollama status, installed models, and tier mapping\n"
                 "  :multi                        -> multiline input mode (finish with END)\n"
                 "  :verbose                      -> toggle detailed signals and metrics\n"
                 "  :json                         -> toggle JSON output format\n"
@@ -257,6 +369,10 @@ def run_interactive(
             continue
         if lower == ":stats":
             stdout.write(format_stats(router) + "\n\n")
+            stdout.flush()
+            continue
+        if lower == ":models":
+            stdout.write(_format_models(router) + "\n\n")
             stdout.flush()
             continue
         if lower == ":review":
@@ -299,15 +415,17 @@ def run_interactive(
             text = _read_multiline(stdin, stdout)
 
         try:
-            decision = router.route(text)
-            last_context = text
-            output = format_decision(
-                decision,
+            _render_execution(
+                router,
+                text,
                 verbose=verbose,
                 as_json=as_json,
+                only_priority=False,
                 use_color=use_color,
+                stream=stream,
+                stdout=stdout,
             )
-            stdout.write(output + "\n")
+            last_context = text
             if router.last_queued_for_review and not as_json:
                 stdout.write(
                     "  [Active Learning] Low confidence -> queued for review (:review) or teach now with `:teach low|medium|high`.\n"
@@ -337,6 +455,23 @@ def build_parser() -> argparse.ArgumentParser:
         choices=VALID_MODES,
         default="auto",
         help="Analysis mode: auto (hybrid if ONNX is available), hybrid, semantic, or heuristic.",
+    )
+    parser.add_argument(
+        "-p",
+        "--provider",
+        choices=VALID_PROVIDERS,
+        default="dry-run",
+        help="Response provider: dry-run (routing only) or ollama (native local LLM via Ollama).",
+    )
+    parser.add_argument(
+        "--providers-config",
+        type=Path,
+        help="Path to a custom providers.json file.",
+    )
+    parser.add_argument(
+        "--no-stream",
+        action="store_true",
+        help="Wait for the complete model response instead of streaming tokens.",
     )
     parser.add_argument(
         "-f",
@@ -377,6 +512,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show learned memory and review queue statistics.",
     )
     parser.add_argument(
+        "--models",
+        action="store_true",
+        help="Show local provider status, installed models, and tier mapping.",
+    )
+    parser.add_argument(
         "--no-auto-review",
         action="store_true",
         help="Disable automatic queueing of low-confidence contexts into the review queue.",
@@ -391,7 +531,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         dest="as_json",
         action="store_true",
-        help="Print the full routing decision as JSON.",
+        help="Print the full routing decision (and response if provider enabled) as JSON.",
     )
     parser.add_argument(
         "--only-priority",
@@ -420,6 +560,8 @@ def main(
         router = AIRouter.from_config_file(
             args.config,
             mode=args.mode,
+            provider_name=args.provider,
+            providers_config_path=args.providers_config,
             examples_path=args.examples,
             learned_path=args.learned,
             auto_capture_uncertain=not args.no_auto_review,
@@ -433,6 +575,10 @@ def main(
 
     if args.stats:
         stdout.write(format_stats(router) + "\n")
+        return 0
+
+    if args.models:
+        stdout.write(_format_models(router) + "\n")
         return 0
 
     if args.review:
@@ -463,6 +609,7 @@ def main(
             return 1
 
     use_color = _supports_color(stdout, disable_color=args.no_color)
+    stream = not args.no_stream
 
     # 1. File input
     if args.file is not None:
@@ -478,6 +625,7 @@ def main(
             as_json=args.as_json,
             only_priority=args.only_priority,
             use_color=use_color,
+            stream=stream,
             stdout=stdout,
             stderr=stderr,
         )
@@ -491,6 +639,7 @@ def main(
             as_json=args.as_json,
             only_priority=args.only_priority,
             use_color=use_color,
+            stream=stream,
             stdout=stdout,
             stderr=stderr,
         )
@@ -506,6 +655,7 @@ def main(
                 as_json=args.as_json,
                 only_priority=args.only_priority,
                 use_color=use_color,
+                stream=stream,
                 stdout=stdout,
                 stderr=stderr,
             )
@@ -516,6 +666,7 @@ def main(
         verbose=args.verbose,
         as_json=args.as_json,
         use_color=use_color,
+        stream=stream,
         stdin=stdin,
         stdout=stdout,
         stderr=stderr,
@@ -530,25 +681,25 @@ def _execute_single(
     as_json: bool,
     only_priority: bool,
     use_color: bool,
+    stream: bool,
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
     try:
-        decision = router.route(text)
-    except RouterError as exc:
-        stderr.write(f"Error: {exc}\n")
-        return 1
-
-    stdout.write(
-        format_decision(
-            decision,
+        _render_execution(
+            router,
+            text,
             verbose=verbose,
             as_json=as_json,
             only_priority=only_priority,
             use_color=use_color,
+            stream=stream,
+            stdout=stdout,
         )
-        + "\n"
-    )
+    except RouterError as exc:
+        stderr.write(f"Error: {exc}\n")
+        return 1
+
     stdout.flush()
     return 0
 
