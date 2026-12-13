@@ -26,7 +26,7 @@ def run_benchmark(mode: str = "hybrid", case_files: list[Path] | None = None) ->
     for path in paths:
         cases.extend(json.loads(path.read_text(encoding="utf-8")))
 
-    router = AIRouter(mode=mode, auto_capture_uncertain=False)
+    router = AIRouter(mode=mode, auto_capture_uncertain=False, enable_memory=False)
     router.warmup()
 
     passed = 0

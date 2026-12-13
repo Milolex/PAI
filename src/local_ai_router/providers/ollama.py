@@ -105,6 +105,7 @@ class OllamaProvider(RouteProvider):
         decision: RoutingDecision,
         *,
         history: Sequence[ChatMessage] | None = None,
+        memory_context: str | None = None,
         on_token: TokenCallback | None = None,
     ) -> ProviderResponse:
         tier = self._config.tiers[decision.priority]
@@ -123,7 +124,15 @@ class OllamaProvider(RouteProvider):
         installed = self.list_installed_models(timeout=3.0)
         selected_model, used_fallback = self._resolve_model(tier, installed)
 
-        messages: list[dict[str, str]] = [{"role": "system", "content": tier.system_prompt}]
+        system_content = tier.system_prompt
+        if memory_context and memory_context.strip():
+            system_content = (
+                f"{tier.system_prompt}\n\n"
+                "--- PERSONAL MEMORY CONTEXT (use only if directly relevant; prefer the most recent dates) ---\n"
+                f"{memory_context.strip()}"
+            )
+
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_content}]
         if history and self._config.max_history_turns > 0:
             max_msgs = self._config.max_history_turns * 2
             for msg in history[-max_msgs:]:
@@ -209,3 +218,60 @@ class OllamaProvider(RouteProvider):
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
         )
+
+    def summarize_turns(
+        self,
+        previous_summary: str,
+        messages: Sequence[ChatMessage],
+    ) -> str:
+        """Condense overflowed conversation turns into compact bullet points using the lightweight tier."""
+        tier = self._config.tiers[Priority.LOW]
+        if not tier.enabled or not messages:
+            return ""
+
+        installed = self.list_installed_models(timeout=2.0)
+        selected_model, _ = self._resolve_model(tier, installed)
+
+        transcript_lines = [
+            f"{'User' if m.role == 'user' else 'PAI'}: {m.content.strip()}"
+            for m in messages
+            if m.content.strip()
+        ]
+        prompt_parts: list[str] = []
+        if previous_summary.strip():
+            prompt_parts.append(f"Existing summary:\n{previous_summary.strip()}")
+        prompt_parts.append("New conversation turns to merge:\n" + "\n".join(transcript_lines))
+        prompt_parts.append(
+            "Produce a concise bullet-point summary (max 5 bullets) preserving key facts, "
+            "decisions, user preferences, and technical names. Reply in the same language as the conversation."
+        )
+
+        body = {
+            "model": selected_model,
+            "stream": False,
+            "keep_alive": tier.keep_alive,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You condense conversation history into crisp factual bullets. Never invent details.",
+                },
+                {"role": "user", "content": "\n\n".join(prompt_parts)},
+            ],
+            "options": {
+                "temperature": 0.1,
+                "num_ctx": 2048,
+                "num_predict": 220,
+            },
+        }
+
+        url = f"{self._config.base_url}/api/chat"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self._urlopen(req, timeout=min(30, self._config.timeout_seconds)) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        msg = payload.get("message") or {}
+        return str(msg.get("content", "")).strip()

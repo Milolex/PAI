@@ -1,4 +1,4 @@
-"""Main orchestrator for the local AI router with incremental Active Learning."""
+"""Main orchestrator for the local AI router with Active Learning and Obsidian-style memory."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from local_ai_router.analyzers.base import ContextAnalyzer
-from local_ai_router.analyzers.embeddings import is_fastembed_available
+from local_ai_router.analyzers.embeddings import EmbeddingBackend, is_fastembed_available
 from local_ai_router.analyzers.heuristic import HeuristicAnalyzer
 from local_ai_router.analyzers.hybrid import HybridAnalyzer
 from local_ai_router.analyzers.semantic import SemanticAnalyzer, load_semantic_config
@@ -18,6 +18,16 @@ from local_ai_router.learning import (
     ReviewItem,
     ReviewQueue,
 )
+from local_ai_router.memory import (
+    DEFAULT_MEMORY_CONFIG_PATH,
+    MemoryConfig,
+    MemoryRetrievalResult,
+    MemoryStore,
+    RememberResult,
+    SQLiteMemoryStore,
+    SyncStats,
+    load_memory_config,
+)
 from local_ai_router.models import ChatMessage, Priority, ProviderResponse, RoutingDecision
 from local_ai_router.providers.base import LocalDryRunProvider, RouteProvider, TokenCallback
 from local_ai_router.providers.config import load_providers_config
@@ -28,7 +38,7 @@ VALID_PROVIDERS = ("dry-run", "ollama")
 
 
 class AIRouter:
-    """Coordinate local analysis, priority routing, incremental learning, and review queue."""
+    """Coordinate local analysis, priority routing, Active Learning, and persistent memory vault."""
 
     def __init__(
         self,
@@ -45,6 +55,10 @@ class AIRouter:
         auto_capture_uncertain: bool = True,
         review_confidence_threshold: float = 0.70,
         review_similarity_threshold: float = 0.38,
+        enable_memory: bool = True,
+        memory_store: MemoryStore | None = None,
+        memory_config_path: str | Path | None = None,
+        memory_dir: str | Path | None = None,
     ) -> None:
         self._config = config or load_config()
         self._provider = provider or self._build_provider(
@@ -58,6 +72,7 @@ class AIRouter:
         self._review_similarity_threshold = review_similarity_threshold
         self._fallback_notice: str | None = None
         self._last_queued_for_review: bool = False
+        self._last_memory_retrieval: MemoryRetrievalResult | None = None
 
         if analyzer is not None:
             self._analyzer = analyzer
@@ -67,6 +82,14 @@ class AIRouter:
                 mode=mode,
                 examples_path=examples_path,
             )
+
+        self._memory_config: MemoryConfig | None = None
+        self._memory_store: MemoryStore | None = self._build_memory_store(
+            enable_memory=enable_memory,
+            memory_store=memory_store,
+            memory_config_path=memory_config_path,
+            memory_dir=memory_dir,
+        )
 
     def _build_provider(
         self,
@@ -127,6 +150,35 @@ class AIRouter:
             None,
         )
 
+    def _build_memory_store(
+        self,
+        *,
+        enable_memory: bool,
+        memory_store: MemoryStore | None,
+        memory_config_path: str | Path | None,
+        memory_dir: str | Path | None,
+    ) -> MemoryStore | None:
+        if memory_store is not None:
+            if hasattr(memory_store, "config") and isinstance(memory_store.config, MemoryConfig):
+                self._memory_config = memory_store.config
+            return memory_store
+
+        if not enable_memory:
+            return None
+
+        cfg_path = Path(memory_config_path) if memory_config_path is not None else DEFAULT_MEMORY_CONFIG_PATH
+        if not cfg_path.is_file():
+            return None
+
+        mem_cfg = load_memory_config(cfg_path, vault_dir_override=memory_dir)
+        self._memory_config = mem_cfg
+        if not mem_cfg.enabled:
+            return None
+
+        # Share the exact same ONNX EmbeddingBackend already created by the analyzer (saves ~220 MB RAM)
+        shared_backend: EmbeddingBackend | None = getattr(self._analyzer, "embedding_backend", None)
+        return SQLiteMemoryStore(mem_cfg, embedding_backend=shared_backend)
+
     @classmethod
     def from_config_file(
         cls,
@@ -139,8 +191,11 @@ class AIRouter:
         learned_path: str | Path | None = None,
         review_queue_path: str | Path | None = None,
         auto_capture_uncertain: bool = True,
+        enable_memory: bool = True,
+        memory_config_path: str | Path | None = None,
+        memory_dir: str | Path | None = None,
     ) -> AIRouter:
-        """Create a router from a custom JSON rules configuration file."""
+        """Create a router from custom JSON configuration files."""
         cfg = load_config(path) if path is not None else load_config()
         return cls(
             config=cfg,
@@ -151,6 +206,9 @@ class AIRouter:
             learned_path=learned_path,
             review_queue_path=review_queue_path,
             auto_capture_uncertain=auto_capture_uncertain,
+            enable_memory=enable_memory,
+            memory_config_path=memory_config_path,
+            memory_dir=memory_dir,
         )
 
     @property
@@ -182,14 +240,28 @@ class AIRouter:
         return self._review_queue
 
     @property
+    def memory_store(self) -> MemoryStore | None:
+        return self._memory_store
+
+    @property
+    def memory_config(self) -> MemoryConfig | None:
+        return self._memory_config
+
+    @property
     def last_queued_for_review(self) -> bool:
         return self._last_queued_for_review
 
+    @property
+    def last_memory_retrieval(self) -> MemoryRetrievalResult | None:
+        return self._last_memory_retrieval
+
     def warmup(self) -> None:
-        """Preload active analyzer resources (ONNX model and semantic index if enabled)."""
+        """Preload active analyzer resources and incrementally sync the memory vault."""
         warmup_fn = getattr(self._analyzer, "warmup", None)
         if callable(warmup_fn):
             warmup_fn()
+        if self._memory_store is not None:
+            self._memory_store.sync_vault()
 
     def route(self, context: str) -> RoutingDecision:
         """Analyze context locally, resolve route target, and capture uncertain items for review."""
@@ -215,22 +287,81 @@ class AIRouter:
             provider_status=self._provider.status,
         )
 
+    def retrieve_memory(
+        self,
+        context: str,
+        priority: Priority = Priority.MEDIUM,
+    ) -> MemoryRetrievalResult | None:
+        """Query the Obsidian-style memory vault within the priority tier's token budget."""
+        if self._memory_store is None:
+            self._last_memory_retrieval = None
+            return None
+        result = self._memory_store.retrieve(context, priority=priority)
+        self._last_memory_retrieval = result
+        return result
+
     def execute(
         self,
         context: str,
         *,
         history: Sequence[ChatMessage] | None = None,
+        extra_memory_context: str | None = None,
         on_token: TokenCallback | None = None,
     ) -> tuple[RoutingDecision, ProviderResponse]:
-        """Route the context and invoke the active provider to generate a response."""
+        """Route context, retrieve relevant vault memory within budget, and invoke provider."""
         decision = self.route(context)
+        memory_blocks: list[str] = []
+
+        if extra_memory_context and extra_memory_context.strip():
+            memory_blocks.append(extra_memory_context.strip())
+
+        retrieval = self.retrieve_memory(context, decision.priority)
+        if retrieval is not None and retrieval.formatted_context:
+            memory_blocks.append(retrieval.formatted_context)
+
+        combined_memory = "\n\n".join(memory_blocks) if memory_blocks else None
         response = self._provider.generate(
             context,
             decision,
             history=history,
+            memory_context=combined_memory,
             on_token=on_token,
         )
         return decision, response
+
+    def remember(
+        self,
+        content: str,
+        *,
+        title: str | None = None,
+        folder: str = "notes",
+        tags: Sequence[str] = (),
+        links: Sequence[str] = (),
+        update_note_id: str | None = None,
+        force_new: bool = False,
+    ) -> RememberResult:
+        """Save or update a note in the local Markdown memory vault."""
+        if self._memory_store is None:
+            raise RouterError("Memory vault is disabled. Remove `--no-memory` or enable it in config/memory.json.")
+        return self._memory_store.remember(
+            content,
+            title=title,
+            folder=folder,
+            tags=tags,
+            links=links,
+            update_note_id=update_note_id,
+            force_new=force_new,
+        )
+
+    def sync_memory(self) -> SyncStats:
+        if self._memory_store is None:
+            raise RouterError("Memory vault is disabled.")
+        return self._memory_store.sync_vault()
+
+    def memory_stats(self) -> dict[str, Any] | None:
+        if self._memory_store is None:
+            return None
+        return self._memory_store.stats()
 
     def _should_queue_for_review(self, context: str, classification: Any) -> bool:
         if self._learning_store.has_exact(context):

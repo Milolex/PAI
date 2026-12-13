@@ -38,9 +38,10 @@ class RouteProvider(ABC):
         decision: RoutingDecision,
         *,
         history: Sequence[ChatMessage] | None = None,
+        memory_context: str | None = None,
         on_token: TokenCallback | None = None,
     ) -> ProviderResponse:
-        """Generate a response for the routed context (with optional history and token streaming)."""
+        """Generate a response for the routed context (with optional history, memory, and streaming)."""
 
 
 class LocalDryRunProvider(RouteProvider):
@@ -63,6 +64,7 @@ class LocalDryRunProvider(RouteProvider):
         decision: RoutingDecision,
         *,
         history: Sequence[ChatMessage] | None = None,
+        memory_context: str | None = None,
         on_token: TokenCallback | None = None,
     ) -> ProviderResponse:
         return ProviderResponse(

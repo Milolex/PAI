@@ -1,0 +1,23 @@
+{
+  "version": "1.0",
+  "enabled": true,
+  "vault_dir": "memory",
+  "index_db_path": ".cache/memory_index.db",
+  "profile_file": "profile.md",
+  "profile_max_tokens": 160,
+  "top_k": 3,
+  "min_relevance_score": 0.42,
+  "conflict_similarity_threshold": 0.78,
+  "graph_hops": 1,
+  "recency_half_life_days": 90,
+  "tier_token_budgets": {
+    "LOW PRIORITY": 450,
+    "MEDIUM PRIORITY": 800,
+    "HIGH PRIORITY": 1200
+  },
+  "rolling_summary": {
+    "enabled": true,
+    "trigger_overflow_turns": 2,
+    "max_summary_chars": 900
+  }
+}

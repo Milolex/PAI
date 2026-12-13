@@ -169,6 +169,10 @@ class SemanticAnalyzer(ContextAnalyzer):
     def learning_store(self) -> LearningStore | None:
         return self._learning_store
 
+    @property
+    def embedding_backend(self) -> EmbeddingBackend:
+        return self._backend
+
     def warmup(self) -> None:
         """Preload semantic index and ONNX session for minimal latency on the first query."""
         self._ensure_index()

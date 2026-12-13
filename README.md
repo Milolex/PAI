@@ -19,7 +19,11 @@ This repository currently implements the **core local routing engine** of **PAI*
   - **Hot updates (`:teach`):** Embeds only the single new example (`~15 ms`) and updates the in-memory index and class centroid immediately without restarting.
   - **Anti-drift guardrails:** Semantic cosine deduplication (`>= 0.94`), bounded FIFO memory (`200` examples per priority), atomic file writes, and strict separation between base examples (`config/semantic_examples.json`) and private learned memory (`config/learned_examples.json`, gitignored).
   - **Automatic uncertainty capture (`:review`):** Prompts with low confidence (`< 70%`) or low similarity (`< 0.38`) are automatically queued in `.cache/review_queue.jsonl` for fast human validation.
-- **Extensible by Design:** Clean `ContextAnalyzer`, `EmbeddingBackend`, and `RouteProvider` abstractions ready for local LLMs (e.g., Ollama), local RAG, tools, or future AI providers.
+- **Obsidian-Style Personal Memory Vault + Rolling Session Memory:**
+  - Plain Markdown notes (`memory/` — gitignored for privacy, with templates in `memory.example/`) supporting YAML frontmatter, `[[wikilinks]]` 1-hop graph traversal, `##` heading chunking, and recency-weighted hybrid search (SQLite FTS5 + shared local ONNX embeddings).
+  - Strict per-tier token budgets (`450 / 800 / 1200` tokens), relevance threshold gating (`>= 0.42`), conflict detection before saving (`:remember`), and non-blocking background rolling summaries (`threading.Thread`).
+  - Point `vault_dir` (`--memory-dir`) anywhere on disk—including directly to an existing Obsidian vault outside the repo—backed by a local `.githooks/pre-commit` privacy guardrail.
+- **Extensible by Design:** Clean `ContextAnalyzer`, `EmbeddingBackend`, `MemoryStore`, and `RouteProvider` abstractions ready for local LLMs (Ollama), local RAG, and future providers.
 
 ---
 
@@ -81,11 +85,15 @@ pip install -e .
 ```
 
 Interactive commands:
+- `:remember <fact>` — save/update an Obsidian-compatible `.md` note with conflict detection (`[U] Update / [N] New / [C] Cancel`).
+- `:memory [query]` — inspect vault stats or search relevant notes (`[[wikilinks]]` included).
+- `:save-session` — preview and save a Markdown summary of the current conversation into `memory/sessions/`.
+- `:sync-memory` — incrementally re-index `.md` files edited externally (e.g., in Obsidian or VS Code).
 - `:teach low|medium|high [optional text]` — hot-learn the last analyzed prompt (or custom text; Spanish aliases `baja|media|alta` also work).
 - `:review` — review uncertain prompts captured by Active Learning (`1=LOW`, `2=MEDIUM`, `3=HIGH`, `d=Dismiss`, `s=Skip`).
-- `:stats` — show learned memory counts and pending review queue size.
+- `:stats` — show learned memory, vault, and review queue stats.
 - `:models` — inspect local Ollama server status, installed models, and tier mapping.
-- `:reset` — clear sliding conversation memory when switching topics.
+- `:reset` — clear sliding conversation memory and rolling summary for a fresh topic.
 - `:multi` — multiline input mode (type `END` on a new line to submit).
 - `:verbose` / `:json` / `:config` / `:help` / `:quit`.
 
