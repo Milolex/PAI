@@ -7,14 +7,17 @@ import math
 import re
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 from local_ai_router.analyzers.embeddings import EmbeddingBackend, dot_product
+from local_ai_router.exceptions import InvalidInputError
 from local_ai_router.memory.base import MemoryStore
 from local_ai_router.memory.config import MemoryConfig
 from local_ai_router.memory.markdown import (
+    ensure_within_vault,
     estimate_tokens,
     normalize_note_id,
     parse_markdown_file,
@@ -87,10 +90,25 @@ class SQLiteMemoryStore(MemoryStore):
         conn = sqlite3.connect(str(self._config.index_db_path))
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA busy_timeout = 3000;")
+        try:
+            conn.execute("PRAGMA journal_mode = WAL;")
+        except sqlite3.OperationalError:
+            pass
         return conn
 
+    @contextmanager
+    def _db_session(self) -> Iterator[sqlite3.Connection]:
+        """Open a transactional SQLite session and explicitly close the connection on exit."""
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with self._db_session() as conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS notes (
@@ -144,11 +162,17 @@ class SQLiteMemoryStore(MemoryStore):
     def _discover_markdown_files(self) -> list[Path]:
         if not self._config.vault_dir.is_dir():
             return []
+        vault_root = self._config.vault_dir.resolve()
         files: list[Path] = []
         for path in sorted(self._config.vault_dir.rglob("*.md")):
             # Ignore hidden folders like .obsidian/ or .trash/
             rel_parts = path.relative_to(self._config.vault_dir).parts
             if any(part.startswith(".") for part in rel_parts):
+                continue
+            # Security guardrail: ignore symlinks pointing outside the vault
+            try:
+                ensure_within_vault(vault_root, path)
+            except InvalidInputError:
                 continue
             files.append(path)
         return files
@@ -159,7 +183,7 @@ class SQLiteMemoryStore(MemoryStore):
         model_name = self._active_model_name()
         files = self._discover_markdown_files()
 
-        with self._connect() as conn:
+        with self._db_session() as conn:
             existing_rows = {
                 row["note_id"]: (row["content_hash"], row["model_name"])
                 for row in conn.execute("SELECT note_id, content_hash, model_name FROM notes")
@@ -175,7 +199,7 @@ class SQLiteMemoryStore(MemoryStore):
                 except OSError:
                     continue
 
-                if not note.is_active:
+                if not note.is_active or note.is_ai_excluded:
                     continue
 
                 seen_active_ids.add(note.note_id)
@@ -281,14 +305,20 @@ class SQLiteMemoryStore(MemoryStore):
                     )
 
     def _load_profile_text(self) -> str:
-        profile_path = self._config.vault_dir / self._config.profile_file
+        try:
+            profile_path = ensure_within_vault(
+                self._config.vault_dir,
+                self._config.vault_dir / self._config.profile_file,
+            )
+        except InvalidInputError:
+            return ""
         if not profile_path.is_file():
             return ""
         try:
-            note = parse_markdown_file(profile_path, self._config.vault_dir)
+            note = parse_markdown_file(profile_path, self._config.vault_dir.resolve())
         except OSError:
             return ""
-        if not note.is_active or not note.raw_body:
+        if not note.is_active or note.is_ai_excluded or not note.raw_body:
             return ""
         return _truncate_to_tokens(note.raw_body, self._config.profile_max_tokens)
 
@@ -364,7 +394,7 @@ class SQLiteMemoryStore(MemoryStore):
             query_vec = self._backend.embed([query.strip()])[0]
 
         scored_hits: list[MemoryHit] = []
-        with self._connect() as conn:
+        with self._db_session() as conn:
             lexical_map = self._fts_lexical_scores(conn, query)
             rows = conn.execute(
                 """
@@ -511,7 +541,7 @@ class SQLiteMemoryStore(MemoryStore):
 
         conflicts: list[MemoryHit] = []
         seen_notes: set[str] = set()
-        with self._connect() as conn:
+        with self._db_session() as conn:
             lexical_map = self._fts_lexical_scores(conn, text)
             rows = conn.execute(
                 """
@@ -587,7 +617,9 @@ class SQLiteMemoryStore(MemoryStore):
             update_markdown_note(target_path, new_content=cleaned)
             self.sync_vault()
             return RememberResult(
-                note_id=normalize_note_id(target_path.relative_to(self._config.vault_dir).as_posix()),
+                note_id=normalize_note_id(
+                    target_path.resolve().relative_to(self._config.vault_dir.resolve()).as_posix()
+                ),
                 file_path=str(target_path),
                 action="updated",
                 message=f"Updated existing note '{update_note_id}' and refreshed index.",
@@ -617,7 +649,9 @@ class SQLiteMemoryStore(MemoryStore):
             links=links,
         )
         self.sync_vault()
-        rel_id = normalize_note_id(created_path.relative_to(self._config.vault_dir).as_posix())
+        rel_id = normalize_note_id(
+            created_path.resolve().relative_to(self._config.vault_dir.resolve()).as_posix()
+        )
         return RememberResult(
             note_id=rel_id,
             file_path=str(created_path),
@@ -626,16 +660,19 @@ class SQLiteMemoryStore(MemoryStore):
         )
 
     def _resolve_note_file(self, note_id: str) -> Path | None:
+        if ".." in Path(note_id.replace("\\", "/")).parts or note_id.strip().startswith("/"):
+            raise InvalidInputError(f"Invalid note_id '{note_id}': path traversal is not allowed.")
         norm = normalize_note_id(note_id)
-        direct = self._config.vault_dir / f"{norm}.md"
+        vault_root = self._config.vault_dir.resolve()
+        direct = ensure_within_vault(vault_root, vault_root / f"{norm}.md")
         if direct.is_file():
             return direct
-        with self._connect() as conn:
+        with self._db_session() as conn:
             row = conn.execute(
                 "SELECT rel_path FROM notes WHERE note_id = ?", (norm,)
             ).fetchone()
             if row:
-                candidate = self._config.vault_dir / row["rel_path"]
+                candidate = ensure_within_vault(vault_root, vault_root / row["rel_path"])
                 if candidate.is_file():
                     return candidate
         return None
@@ -643,7 +680,7 @@ class SQLiteMemoryStore(MemoryStore):
     def stats(self) -> dict[str, Any]:
         if not self._synced_once:
             self.sync_vault()
-        with self._connect() as conn:
+        with self._db_session() as conn:
             notes_count = int(conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0])
             chunks_count = int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
             links_count = int(conn.execute("SELECT COUNT(*) FROM links").fetchone()[0])

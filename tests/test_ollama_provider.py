@@ -68,6 +68,18 @@ class TestProvidersConfig(unittest.TestCase):
         with self.assertRaises(ConfigError):
             load_providers_config_from_dict(broken)
 
+    def test_rejects_non_loopback_host_unless_explicitly_allowed(self) -> None:
+        raw = json.loads(DEFAULT_PROVIDERS_CONFIG_PATH.read_text(encoding="utf-8"))
+        remote = copy.deepcopy(raw)
+        remote["ollama"]["base_url"] = "https://remote-ollama.example.com:11434"
+        with self.assertRaises(ConfigError):
+            load_providers_config_from_dict(remote)
+
+        remote["ollama"]["allow_remote_host"] = True
+        cfg = load_providers_config_from_dict(remote)
+        self.assertTrue(cfg.ollama.allow_remote_host)
+        self.assertEqual(cfg.ollama.base_url, "https://remote-ollama.example.com:11434")
+
 
 class TestOllamaProvider(unittest.TestCase):
     def setUp(self) -> None:
@@ -205,6 +217,38 @@ class TestOllamaProvider(unittest.TestCase):
         with self.assertRaises(ProviderError) as ctx:
             router.execute("Hello")
         self.assertIn("not reachable", str(ctx.exception))
+
+    def test_interrupted_stream_without_done_raises_provider_error(self) -> None:
+        def truncated_urlopen(req, timeout=None):
+            if req.full_url.endswith("/api/tags"):
+                return _FakeHTTPResponse(json.dumps({"models": [{"name": "qwen2.5:3b"}]}).encode("utf-8"))
+            if req.full_url.endswith("/api/chat"):
+                partial = json.dumps({"message": {"content": "Partial answer"}, "done": False}) + "\n"
+                return _FakeHTTPResponse(partial.encode("utf-8"))
+            raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+        provider = OllamaProvider(config=self.ollama_cfg, urlopen_fn=truncated_urlopen)
+        router = AIRouter(mode="heuristic", provider=provider, auto_capture_uncertain=False)
+        with self.assertRaises(ProviderError) as ctx:
+            router.execute("Hello", on_token=lambda _tok: None)
+        self.assertIn("done: true", str(ctx.exception))
+
+    def test_default_provider_in_config_is_respected_by_router(self) -> None:
+        import tempfile
+
+        raw = json.loads(DEFAULT_PROVIDERS_CONFIG_PATH.read_text(encoding="utf-8"))
+        raw["default_provider"] = "ollama"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "providers.json"
+            cfg_path.write_text(json.dumps(raw), encoding="utf-8")
+            router = AIRouter(
+                mode="heuristic",
+                provider_name=None,
+                providers_config_path=cfg_path,
+                auto_capture_uncertain=False,
+                enable_memory=False,
+            )
+            self.assertEqual(router.provider.name, "ollama")
 
 
 if __name__ == "__main__":

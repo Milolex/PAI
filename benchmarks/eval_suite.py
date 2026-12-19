@@ -20,20 +20,38 @@ DEFAULT_CASES_PATH = BENCHMARKS_DIR / "cases.json"
 ADVERSARIAL_CASES_PATH = BENCHMARKS_DIR / "adversarial_cases.json"
 
 
-def run_benchmark(mode: str = "hybrid", case_files: list[Path] | None = None) -> int:
+def run_benchmark(
+    mode: str = "hybrid",
+    case_files: list[Path] | None = None,
+    *,
+    base_only: bool = False,
+) -> int:
     paths = case_files or [DEFAULT_CASES_PATH]
     cases: list[dict] = []
     for path in paths:
         cases.extend(json.loads(path.read_text(encoding="utf-8")))
 
-    router = AIRouter(mode=mode, auto_capture_uncertain=False, enable_memory=False)
+    router = AIRouter(
+        mode=mode,
+        auto_capture_uncertain=False,
+        enable_memory=False,
+        use_learned_examples=not base_only,
+    )
     router.warmup()
 
     passed = 0
     latencies: list[float] = []
 
     names = ", ".join(p.name for p in paths)
-    print(f"\n=== PAI Local AI Router Benchmark [mode: {router.mode}] ({len(cases)} cases: {names}) ===")
+    learned_label = (
+        "base-only"
+        if base_only
+        else f"with-learned ({router.learning_store.total_count()})"
+    )
+    print(
+        f"\n=== PAI Local AI Router Benchmark [mode: {router.mode} | {learned_label}] "
+        f"({len(cases)} cases: {names}) ==="
+    )
     print(f"{'STATUS':<6} | {'ID':<32} | {'EXPECTED':<15} | {'ACTUAL':<15} | {'SCORE':>5} | {'CONF':>4} | {'MS':>6}")
     print("-" * 100)
 
@@ -74,6 +92,11 @@ def main() -> int:
         action="store_true",
         help="Run both general and adversarial benchmark suites.",
     )
+    parser.add_argument(
+        "--base-only",
+        action="store_true",
+        help="Ignore local config/learned_examples.json so results are strictly reproducible across machines.",
+    )
     args = parser.parse_args()
 
     if args.cases is not None:
@@ -85,7 +108,7 @@ def main() -> int:
     else:
         files = [DEFAULT_CASES_PATH]
 
-    return run_benchmark(mode=args.mode, case_files=files)
+    return run_benchmark(mode=args.mode, case_files=files, base_only=args.base_only)
 
 
 if __name__ == "__main__":

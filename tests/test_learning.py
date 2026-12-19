@@ -124,6 +124,58 @@ class TestIncrementalLearning(unittest.TestCase):
             dup = semantic.learn("Very similar custom_domain query", Priority.HIGH)
             self.assertFalse(dup.added)
 
+    def test_fifo_eviction_keeps_semantic_index_and_cache_in_sync(self) -> None:
+        class _UniqueVectorBackend(EmbeddingBackend):
+            @property
+            def model_name(self) -> str:
+                return "fake/fifo-embedder"
+
+            def embed(self, texts: Sequence[str]) -> list[list[float]]:
+                out: list[list[float]] = []
+                for idx, text in enumerate(texts):
+                    # Deterministic orthogonal-ish unit vector derived from text content
+                    h = sum((i + 1) * ord(ch) for i, ch in enumerate(text))
+                    vec = [0.0] * 16
+                    vec[h % 16] = 1.0
+                    vec[(h // 16) % 16] += 0.35
+                    vec[(h // 256) % 16] += 0.15
+                    out.append(l2_normalize(vec))
+                return out
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            learned_path = Path(tmpdir) / "learned.json"
+            cache_path = Path(tmpdir) / "index.json"
+            store = LearningStore(learned_path, max_per_priority=10, dedup_threshold=0.999)
+            backend = _UniqueVectorBackend()
+            cfg = _base_semantic_config()
+            semantic = SemanticAnalyzer(
+                semantic_config=cfg,
+                backend=backend,
+                index_cache_path=cache_path,
+                learning_store=store,
+            )
+
+            for i in range(11):
+                outcome = semantic.learn(f"distinct_fifo_case_{i}_token_{chr(65 + i)}", Priority.HIGH)
+                self.assertTrue(outcome.added)
+
+            # Oldest learned item (0) must be evicted from store, live RAM index, and persisted cache
+            self.assertEqual(store.counts()[Priority.HIGH], 10)
+            high_examples = semantic._ensure_index()[Priority.HIGH].examples
+            self.assertNotIn("distinct_fifo_case_0_token_A", high_examples)
+            self.assertIn("distinct_fifo_case_10_token_K", high_examples)
+
+            # Reloading from cached index on restart must NOT resurrect evicted item
+            reloaded = SemanticAnalyzer(
+                semantic_config=cfg,
+                backend=backend,
+                index_cache_path=cache_path,
+                learning_store=LearningStore(learned_path, max_per_priority=10, dedup_threshold=0.999),
+            )
+            reloaded_examples = reloaded._ensure_index()[Priority.HIGH].examples
+            self.assertNotIn("distinct_fifo_case_0_token_A", reloaded_examples)
+            self.assertEqual(len(reloaded_examples), 11)  # 1 base + 10 learned
+
     def test_active_learning_captures_uncertain_and_review_resolves(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg = load_config()

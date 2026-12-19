@@ -2,7 +2,7 @@
 # Privacy guardrail: blocks accidental commits of personal memory, learned prompts, or secrets.
 set -euo pipefail
 
-blocked_pattern='^(memory/|config/learned_examples\.json$|\.env($|\.))'
+blocked_pattern='^(memory/|\.cache/|config/learned_examples\.json$|\.env($|\.))'
 staged_files="$(git diff --cached --name-only)"
 
 if printf '%s\n' "$staged_files" | grep -E "$blocked_pattern" >/dev/null 2>&1; then

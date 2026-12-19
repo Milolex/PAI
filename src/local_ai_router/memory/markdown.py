@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
+from local_ai_router.exceptions import InvalidInputError
 from local_ai_router.memory.models import MarkdownChunk, MarkdownNote
 
 _FRONTMATTER_RE = re.compile(r"\A---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|\Z)")
@@ -262,6 +263,19 @@ def parse_markdown_file(file_path: Path, vault_dir: Path) -> MarkdownNote:
     )
 
 
+def ensure_within_vault(vault_dir: Path, target_path: Path) -> Path:
+    """Resolve target_path and verify it stays strictly inside vault_dir (blocks path traversal/symlinks)."""
+    vault_root = vault_dir.resolve()
+    resolved = target_path.resolve()
+    try:
+        resolved.relative_to(vault_root)
+    except ValueError as exc:
+        raise InvalidInputError(
+            f"Path '{target_path}' escapes the configured memory vault '{vault_root}'."
+        ) from exc
+    return resolved
+
+
 def _atomic_write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -280,14 +294,20 @@ def write_markdown_note(
     filename_slug: str | None = None,
 ) -> Path:
     """Create a new Obsidian-formatted Markdown note atomically in the vault."""
-    slug = filename_slug or slugify(title)
-    target_dir = vault_dir / folder.strip("/") if folder.strip("/") else vault_dir
-    file_path = target_dir / f"{slug}.md"
+    slug = slugify(filename_slug) if filename_slug else slugify(title)
+    clean_folder = folder.strip().replace("\\", "/")
+    if clean_folder.startswith("/") or ".." in Path(clean_folder).parts:
+        raise InvalidInputError(f"Invalid vault folder '{folder}': must be a relative path inside the vault.")
+
+    vault_root = vault_dir.resolve()
+    target_dir = (vault_root / clean_folder.strip("/")) if clean_folder.strip("/") else vault_root
+    ensure_within_vault(vault_root, target_dir)
+    file_path = ensure_within_vault(vault_root, target_dir / f"{slug}.md")
 
     # Avoid clobbering an unrelated file if slug collides
     counter = 2
     while file_path.exists():
-        file_path = target_dir / f"{slug}-{counter}.md"
+        file_path = ensure_within_vault(vault_root, target_dir / f"{slug}-{counter}.md")
         counter += 1
 
     tag_list = ", ".join(sorted({t.strip().lower() for t in tags if t.strip()}))

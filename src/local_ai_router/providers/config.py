@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from local_ai_router.exceptions import ConfigError
 from local_ai_router.models import Priority
@@ -32,6 +34,7 @@ class OllamaConfig:
     default_keep_alive: str
     tiers: dict[Priority, OllamaTierConfig]
     max_history_turns: int = 6
+    allow_remote_host: bool = False
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,16 @@ def _parse_tier(raw: Any, priority: Priority, default_keep_alive: str) -> Ollama
     )
 
 
+def _is_loopback_host(hostname: str) -> bool:
+    host = hostname.strip().lower().rstrip(".")
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def load_providers_config_from_dict(
     raw: dict[str, Any],
     source_path: str = "<in-memory>",
@@ -111,8 +124,18 @@ def load_providers_config_from_dict(
 
     ollama_raw = _require_dict(data.get("ollama"), "ollama")
     base_url = _require_str(ollama_raw, "base_url").rstrip("/")
-    if not (base_url.startswith("http://") or base_url.startswith("https://")):
-        raise ConfigError("Field 'ollama.base_url' must start with http:// or https://.")
+    parsed = urlparse(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ConfigError("Field 'ollama.base_url' must be a valid http:// or https:// URL.")
+
+    allow_remote_host = ollama_raw.get("allow_remote_host", False)
+    if not isinstance(allow_remote_host, bool):
+        raise ConfigError("Field 'ollama.allow_remote_host' must be a boolean.")
+    if not allow_remote_host and not _is_loopback_host(parsed.hostname):
+        raise ConfigError(
+            f"Refusing non-loopback Ollama host '{parsed.hostname}' in local-only mode. "
+            "Use 127.0.0.1/localhost or explicitly set `ollama.allow_remote_host: true`."
+        )
 
     timeout_seconds = ollama_raw.get("timeout_seconds", 90)
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or timeout_seconds < 1:
@@ -137,6 +160,7 @@ def load_providers_config_from_dict(
             default_keep_alive=default_keep_alive,
             tiers=tiers,
             max_history_turns=max_history_turns,
+            allow_remote_host=allow_remote_host,
         ),
         source_path=source_path,
     )

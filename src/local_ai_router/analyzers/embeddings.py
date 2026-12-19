@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import warnings
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -59,10 +60,12 @@ class FastEmbedBackend(EmbeddingBackend):
         model_name: str = DEFAULT_MODEL_NAME,
         cache_dir: str | Path | None = None,
         threads: int | None = None,
+        allow_download: bool = False,
     ) -> None:
         self._model_name = model_name
         self._cache_dir = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR
         self._threads = threads
+        self._allow_download = bool(allow_download)
         self._model: Any | None = None
 
     @property
@@ -89,25 +92,36 @@ class FastEmbedBackend(EmbeddingBackend):
             ) from exc
 
         self._cache_dir.mkdir(parents=True, exist_ok=True)
+        download_allowed = self._allow_download or (
+            os.environ.get("PAI_ALLOW_MODEL_DOWNLOAD", "").strip().lower() in {"1", "true", "yes"}
+        )
         try:
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", category=UserWarning)
                 try:
-                    # Offline-first: avoid network requests when model files are already cached.
+                    # Strictly offline by default: never make silent network calls.
                     self._model = TextEmbedding(
                         model_name=self._model_name,
                         cache_dir=str(self._cache_dir),
                         threads=self._threads,
                         local_files_only=True,
                     )
-                except Exception:
-                    # First-time setup: download model weights once into local cache.
+                except Exception as offline_exc:
+                    if not download_allowed:
+                        raise RouterError(
+                            f"ONNX model '{self._model_name}' is not available in local cache '{self._cache_dir}' "
+                            f"(offline-strict mode: {offline_exc}). "
+                            "Re-run once with `--download-model` (or `PAI_ALLOW_MODEL_DOWNLOAD=1`) to download it."
+                        ) from offline_exc
+                    # Explicit first-time setup: download model weights once into local cache.
                     self._model = TextEmbedding(
                         model_name=self._model_name,
                         cache_dir=str(self._cache_dir),
                         threads=self._threads,
                         local_files_only=False,
                     )
+        except RouterError:
+            raise
         except Exception as exc:
             raise RouterError(
                 f"Failed to initialize ONNX model '{self._model_name}': {exc}"

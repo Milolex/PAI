@@ -58,6 +58,7 @@ class SessionMemory:
         self._lock = threading.Lock()
         self._history: list[ChatMessage] = []
         self._overflow_buffer: list[ChatMessage] = []
+        self._in_flight_batch: list[ChatMessage] = []
         self._rolling_summary: str = ""
         self._generation: int = 0
         self._active_thread: threading.Thread | None = None
@@ -109,6 +110,7 @@ class SessionMemory:
             thread_busy = self._active_thread is not None and self._active_thread.is_alive()
             if self._rolling.enabled and not thread_busy and len(self._overflow_buffer) >= trigger_msgs:
                 batch_to_summarize = list(self._overflow_buffer)
+                self._in_flight_batch = list(batch_to_summarize)
                 self._overflow_buffer.clear()
                 prev_summary = self._rolling_summary
                 gen = self._generation
@@ -151,6 +153,7 @@ class SessionMemory:
             # Discard stale result if :reset occurred while summarizing
             if generation == self._generation:
                 self._rolling_summary = new_summary
+                self._in_flight_batch.clear()
 
     def wait_for_summary(self, timeout: float = 5.0) -> None:
         """Wait for any in-flight background summary thread to finish."""
@@ -165,6 +168,7 @@ class SessionMemory:
             self._generation += 1
             self._history.clear()
             self._overflow_buffer.clear()
+            self._in_flight_batch.clear()
             self._rolling_summary = ""
 
     def build_session_summary_text(self) -> str:
@@ -172,7 +176,7 @@ class SessionMemory:
         self.wait_for_summary(timeout=3.0)
         with self._lock:
             prev = self._rolling_summary
-            remaining = list(self._overflow_buffer) + list(self._history)
+            remaining = list(self._in_flight_batch) + list(self._overflow_buffer) + list(self._history)
 
         if not prev and not remaining:
             return ""

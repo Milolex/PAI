@@ -149,9 +149,13 @@ class SemanticAnalyzer(ContextAnalyzer):
         index_cache_path: str | Path | None = DEFAULT_INDEX_CACHE_PATH,
         learning_store: LearningStore | None = None,
         max_input_chars: int = 100000,
+        allow_model_download: bool = False,
     ) -> None:
         self._config = semantic_config or load_semantic_config()
-        self._backend = backend or FastEmbedBackend(model_name=self._config.model_name)
+        self._backend = backend or FastEmbedBackend(
+            model_name=self._config.model_name,
+            allow_download=allow_model_download,
+        )
         self._index_cache_path = Path(index_cache_path) if index_cache_path is not None else None
         self._learning_store = learning_store
         self._max_input_chars = max_input_chars
@@ -272,39 +276,40 @@ class SemanticAnalyzer(ContextAnalyzer):
 
         self._learning_store.add(cleaned, priority, source=source)
 
-        # Incremental hot update in memory (no full re-embedding)
+        # Synchronize in-memory index directly with the canonical merged examples
+        # (handles cross-priority moves and FIFO evictions without re-embedding existing vectors).
         norm = " ".join(cleaned.lower().split())
-        updated_index = dict(index)
+        vec_lookup: dict[str, tuple[float, ...]] = {}
+        for entry in index.values():
+            for ex_text, ex_vec in zip(entry.examples, entry.vectors):
+                vec_lookup[" ".join(ex_text.lower().split())] = ex_vec
+        vec_lookup[norm] = new_vec
 
-        # Remove previously learned exact match from another priority if moved
-        for other in Priority:
-            if other == priority:
-                continue
-            entry = updated_index[other]
-            base_norms = {" ".join(t.lower().split()) for t in self._config.examples[other]}
-            keep_pairs = [
-                (t, v)
-                for t, v in zip(entry.examples, entry.vectors)
-                if " ".join(t.lower().split()) != norm or " ".join(t.lower().split()) in base_norms
-            ]
-            if len(keep_pairs) != len(entry.examples) and keep_pairs:
-                new_ex = tuple(p[0] for p in keep_pairs)
-                new_vecs = tuple(p[1] for p in keep_pairs)
-                updated_index[other] = _EmbeddedClass(
-                    priority=other,
-                    examples=new_ex,
-                    vectors=new_vecs,
-                    centroid=_compute_centroid(new_vecs),
-                )
+        merged = self._merged_examples()
+        missing_texts: list[str] = []
+        missing_norms: list[str] = []
+        for p in Priority:
+            for ex_text in merged[p]:
+                ex_norm = " ".join(ex_text.lower().split())
+                if ex_norm not in vec_lookup:
+                    missing_texts.append(ex_text)
+                    missing_norms.append(ex_norm)
 
-        new_examples = target_entry.examples + (cleaned,)
-        new_vectors = target_entry.vectors + (new_vec,)
-        updated_index[priority] = _EmbeddedClass(
-            priority=priority,
-            examples=new_examples,
-            vectors=new_vectors,
-            centroid=_compute_centroid(new_vectors),
-        )
+        if missing_texts:
+            computed = self._backend.embed(missing_texts)
+            for ex_norm, ex_vec in zip(missing_norms, computed):
+                vec_lookup[ex_norm] = tuple(ex_vec)
+
+        updated_index: dict[Priority, _EmbeddedClass] = {}
+        for p in Priority:
+            ex_tuple = merged[p]
+            vecs_tuple = tuple(vec_lookup[" ".join(t.lower().split())] for t in ex_tuple)
+            updated_index[p] = _EmbeddedClass(
+                priority=p,
+                examples=ex_tuple,
+                vectors=vecs_tuple,
+                centroid=_compute_centroid(vecs_tuple),
+            )
 
         self._index = updated_index
         self._save_cached_index(updated_index)

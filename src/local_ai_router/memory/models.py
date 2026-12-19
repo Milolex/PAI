@@ -36,6 +36,11 @@ class MarkdownNote:
     def is_active(self) -> bool:
         return self.status.lower() not in {"archived", "deprecated", "inactive"}
 
+    @property
+    def is_ai_excluded(self) -> bool:
+        """Return True when note frontmatter tags opt out of AI indexing/retrieval."""
+        return bool(set(self.tags) & {"no_ai", "no-ai"})
+
 
 @dataclass(frozen=True)
 class MemoryHit:

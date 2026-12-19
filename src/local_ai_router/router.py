@@ -30,7 +30,7 @@ from local_ai_router.memory import (
 )
 from local_ai_router.models import ChatMessage, Priority, ProviderResponse, RoutingDecision
 from local_ai_router.providers.base import LocalDryRunProvider, RouteProvider, TokenCallback
-from local_ai_router.providers.config import load_providers_config
+from local_ai_router.providers.config import DEFAULT_PROVIDERS_CONFIG_PATH, load_providers_config
 from local_ai_router.providers.ollama import OllamaProvider
 
 VALID_MODES = ("auto", "hybrid", "semantic", "heuristic")
@@ -51,6 +51,7 @@ class AIRouter:
         providers_config_path: str | Path | None = None,
         examples_path: str | Path | None = None,
         learned_path: str | Path | None = None,
+        use_learned_examples: bool = True,
         review_queue_path: str | Path | None = None,
         auto_capture_uncertain: bool = True,
         review_confidence_threshold: float = 0.70,
@@ -59,12 +60,14 @@ class AIRouter:
         memory_store: MemoryStore | None = None,
         memory_config_path: str | Path | None = None,
         memory_dir: str | Path | None = None,
+        allow_model_download: bool = False,
     ) -> None:
         self._config = config or load_config()
         self._provider = provider or self._build_provider(
             provider_name=provider_name,
             providers_config_path=providers_config_path,
         )
+        self._use_learned_examples = bool(use_learned_examples)
         self._learning_store = LearningStore(learned_path)
         self._review_queue = ReviewQueue(review_queue_path)
         self._auto_capture_uncertain = auto_capture_uncertain
@@ -81,6 +84,7 @@ class AIRouter:
             self._analyzer, self._mode, self._fallback_notice = self._build_analyzer(
                 mode=mode,
                 examples_path=examples_path,
+                allow_model_download=allow_model_download,
             )
 
         self._memory_config: MemoryConfig | None = None
@@ -97,14 +101,29 @@ class AIRouter:
         provider_name: str | None,
         providers_config_path: str | Path | None,
     ) -> RouteProvider:
-        selected = (provider_name or "dry-run").strip().lower()
+        providers_cfg = None
+        if provider_name is None:
+            cfg_target = (
+                Path(providers_config_path)
+                if providers_config_path is not None
+                else DEFAULT_PROVIDERS_CONFIG_PATH
+            )
+            if providers_config_path is not None or cfg_target.is_file():
+                providers_cfg = load_providers_config(cfg_target)
+                selected = providers_cfg.default_provider
+            else:
+                selected = "dry-run"
+        else:
+            selected = provider_name.strip().lower()
+
         if selected not in VALID_PROVIDERS:
             raise ConfigError(
                 f"Invalid provider '{provider_name}'. Valid options: {', '.join(VALID_PROVIDERS)}."
             )
         if selected == "dry-run":
             return LocalDryRunProvider()
-        providers_cfg = load_providers_config(providers_config_path)
+        if providers_cfg is None:
+            providers_cfg = load_providers_config(providers_config_path)
         return OllamaProvider(config=providers_cfg.ollama)
 
     def _build_analyzer(
@@ -112,6 +131,7 @@ class AIRouter:
         *,
         mode: str,
         examples_path: str | Path | None,
+        allow_model_download: bool = False,
     ) -> tuple[ContextAnalyzer, str, str | None]:
         normalized_mode = mode.strip().lower()
         if normalized_mode not in VALID_MODES:
@@ -132,8 +152,9 @@ class AIRouter:
         semantic_cfg = load_semantic_config(examples_path)
         semantic = SemanticAnalyzer(
             semantic_config=semantic_cfg,
-            learning_store=self._learning_store,
+            learning_store=self._learning_store if self._use_learned_examples else None,
             max_input_chars=self._config.max_input_chars,
+            allow_model_download=allow_model_download,
         )
 
         if normalized_mode == "semantic":
@@ -189,11 +210,13 @@ class AIRouter:
         providers_config_path: str | Path | None = None,
         examples_path: str | Path | None = None,
         learned_path: str | Path | None = None,
+        use_learned_examples: bool = True,
         review_queue_path: str | Path | None = None,
         auto_capture_uncertain: bool = True,
         enable_memory: bool = True,
         memory_config_path: str | Path | None = None,
         memory_dir: str | Path | None = None,
+        allow_model_download: bool = False,
     ) -> AIRouter:
         """Create a router from custom JSON configuration files."""
         cfg = load_config(path) if path is not None else load_config()
@@ -204,11 +227,13 @@ class AIRouter:
             providers_config_path=providers_config_path,
             examples_path=examples_path,
             learned_path=learned_path,
+            use_learned_examples=use_learned_examples,
             review_queue_path=review_queue_path,
             auto_capture_uncertain=auto_capture_uncertain,
             enable_memory=enable_memory,
             memory_config_path=memory_config_path,
             memory_dir=memory_dir,
+            allow_model_download=allow_model_download,
         )
 
     @property

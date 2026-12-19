@@ -6,6 +6,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from typing import Any, Sequence
@@ -14,10 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from local_ai_router.analyzers.embeddings import EmbeddingBackend, l2_normalize
 from local_ai_router.cli import run_interactive
+from local_ai_router.exceptions import InvalidInputError
 from local_ai_router.memory import (
+    DEFAULT_MEMORY_CONFIG_PATH,
     RollingSummaryConfig,
     SQLiteMemoryStore,
     SessionMemory,
+    load_memory_config,
     load_memory_config_from_dict,
     parse_markdown_file,
     write_markdown_note,
@@ -232,6 +236,97 @@ class TestObsidianMarkdownAndSQLiteStore(unittest.TestCase):
             self.assertEqual(updated.action, "updated")
             self.assertEqual(store.stats()["notes_count"], 1)
 
+    def test_vault_override_isolates_sqlite_index_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            vault_a = tmp / "vault_a"
+            vault_b = tmp / "vault_b"
+            cfg_a = load_memory_config(DEFAULT_MEMORY_CONFIG_PATH, vault_dir_override=vault_a)
+            cfg_b = load_memory_config(DEFAULT_MEMORY_CONFIG_PATH, vault_dir_override=vault_b)
+
+            self.assertNotEqual(cfg_a.index_db_path, cfg_b.index_db_path)
+            backend = _TopicVectorBackend()
+            try:
+                store_a = SQLiteMemoryStore(cfg_a, embedding_backend=backend)
+                store_b = SQLiteMemoryStore(cfg_b, embedding_backend=backend)
+
+                store_a.remember("Vault A uses PostgreSQL 16.", title="Vault A DB")
+                store_b.remember("Vault B uses Python dataclasses.", title="Vault B Stack")
+
+                res_a = store_a.retrieve("PostgreSQL database", priority=Priority.MEDIUM, include_profile=False)
+                res_b = store_b.retrieve("Python dataclasses", priority=Priority.MEDIUM, include_profile=False)
+
+                self.assertTrue(any("PostgreSQL 16" in h.content for h in res_a.hits))
+                self.assertFalse(any("Vault B" in h.title for h in res_a.hits))
+                self.assertTrue(any("dataclasses" in h.content for h in res_b.hits))
+                self.assertFalse(any("Vault A" in h.title for h in res_b.hits))
+            finally:
+                for p in (cfg_a.index_db_path, cfg_b.index_db_path):
+                    for suffix in ("", "-wal", "-shm"):
+                        candidate = Path(str(p) + suffix)
+                        if candidate.exists():
+                            candidate.unlink()
+
+    def test_path_traversal_and_symlink_escape_are_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cfg = _make_memory_config(tmp)
+            store = SQLiteMemoryStore(cfg, embedding_backend=_TopicVectorBackend())
+            cfg.vault_dir.mkdir(parents=True, exist_ok=True)
+
+            # Reject path traversal in folder and update_note_id
+            with self.assertRaises(InvalidInputError):
+                store.remember("Escape attempt", folder="../outside")
+            with self.assertRaises(InvalidInputError):
+                store.remember("Escape attempt", folder="/tmp")
+            with self.assertRaises(InvalidInputError):
+                store.remember("Escape update", update_note_id="../../etc/passwd")
+
+            # Symlink inside vault pointing outside must be ignored during sync
+            outside_secret = tmp / "outside_secret.md"
+            outside_secret.write_text("# Secret\nAPI_KEY=super-secret-postgres-token\n", encoding="utf-8")
+            link_path = cfg.vault_dir / "escape_link.md"
+            link_path.symlink_to(outside_secret)
+
+            stats = store.sync_vault()
+            self.assertEqual(stats.indexed_notes, 0)
+
+    def test_no_ai_tag_excludes_note_from_indexing_and_retrieval(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cfg = _make_memory_config(tmp)
+            cfg.vault_dir.mkdir(parents=True, exist_ok=True)
+            (cfg.vault_dir / "secrets.md").write_text(
+                "---\ntitle: Private Credentials\ntags: [personal, no_ai]\nstatus: active\nupdated_at: 2026-12-19\n---\n"
+                "Postgres production password is DO_NOT_SHARE.\n",
+                encoding="utf-8",
+            )
+            (cfg.vault_dir / "public.md").write_text(
+                "---\ntitle: Public DB Note\ntags: [db]\nstatus: active\nupdated_at: 2026-12-19\n---\n"
+                "We prefer Postgres 16 for local dev.\n",
+                encoding="utf-8",
+            )
+            store = SQLiteMemoryStore(cfg, embedding_backend=_TopicVectorBackend())
+            stats = store.sync_vault()
+            self.assertEqual(stats.indexed_notes, 1)
+
+            res = store.retrieve("Postgres password", priority=Priority.HIGH, include_profile=False)
+            self.assertFalse(any("DO_NOT_SHARE" in h.content for h in res.hits))
+
+    def test_fts5_adversarial_query_syntax_never_crashes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cfg = _make_memory_config(tmp)
+            store = SQLiteMemoryStore(cfg, embedding_backend=None)
+            store.remember("PostgreSQL migrations guide", title="DB Guide")
+            for bad_query in (
+                'AND OR NOT NEAR "unbalanced (parens) * : ^',
+                "SELECT * FROM notes; DROP TABLE chunks;--",
+                "'''\"\"\"(((***)))",
+            ):
+                res = store.retrieve(bad_query, priority=Priority.LOW, include_profile=False)
+                self.assertIsNotNone(res)
+
 
 class TestRollingSessionMemory(unittest.TestCase):
     def test_background_rolling_summary_and_reset(self) -> None:
@@ -265,6 +360,40 @@ class TestRollingSessionMemory(unittest.TestCase):
         self.assertEqual(session.turn_count, 0)
         self.assertEqual(session.rolling_summary, "")
 
+    def test_session_memory_preserves_in_flight_batch_when_worker_is_slow(self) -> None:
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_summarizer(prev: str, batch: Sequence[ChatMessage]) -> str:
+            started.set()
+            release.wait(timeout=5.0)
+            return "Finished late summary"
+
+        session = SessionMemory(
+            max_history_turns=1,
+            rolling_config=RollingSummaryConfig(
+                enabled=True,
+                trigger_overflow_turns=1,
+                max_summary_chars=500,
+            ),
+            summarizer_fn=slow_summarizer,
+        )
+        session.add_turn("unique-turn-1-fact", "reply-1")
+        session.add_turn("turn-2", "reply-2")  # Evicts turn 1 and starts slow worker
+        self.assertTrue(started.wait(timeout=2.0))
+
+        # Force immediate fallback path by waiting 0s on the blocked worker
+        session._summarizer_fn = None  # Avoid blocking again inside build_session_summary_text
+        orig_wait = session.wait_for_summary
+        session.wait_for_summary = lambda timeout=0.0: orig_wait(timeout=0.01)  # type: ignore[method-assign]
+        try:
+            summary_text = session.build_session_summary_text()
+            self.assertIn("unique-turn-1-fact", summary_text)
+            self.assertIn("turn-2", summary_text)
+        finally:
+            release.set()
+            orig_wait(timeout=3.0)
+
 
 class TestRouterAndCLIMemoryIntegration(unittest.TestCase):
     def test_memory_context_injected_into_ollama_and_repl_commands(self) -> None:
@@ -275,14 +404,14 @@ class TestRouterAndCLIMemoryIntegration(unittest.TestCase):
             store = SQLiteMemoryStore(mem_cfg, embedding_backend=backend)
             store.remember("Project PAI uses Python 3.9+ with dataclasses and unittest.", title="Python Stack")
 
-            captured_systems: list[str] = []
+            captured_payloads: list[list[dict[str, str]]] = []
 
             def fake_urlopen(req, timeout=None):
                 if req.full_url.endswith("/api/tags"):
                     return _FakeHTTPResponse(json.dumps({"models": [{"name": "qwen2.5:3b"}]}).encode("utf-8"))
                 if req.full_url.endswith("/api/chat"):
                     body = json.loads(req.data.decode("utf-8"))
-                    captured_systems.append(body["messages"][0]["content"])
+                    captured_payloads.append(body["messages"])
                     return _FakeHTTPResponse(
                         json.dumps({"message": {"content": "Noted!"}, "done": True}).encode("utf-8")
                     )
@@ -296,11 +425,16 @@ class TestRouterAndCLIMemoryIntegration(unittest.TestCase):
                 auto_capture_uncertain=False,
             )
 
-            # Query matching Python memory -> system prompt includes PERSONAL MEMORY CONTEXT
+            # Query matching Python memory -> untrusted memory stays OUT of role:system and inside <personal_memory>
             _, resp = router.execute("What Python typing style do I use?")
             self.assertEqual(resp.content, "Noted!")
-            self.assertIn("PERSONAL MEMORY CONTEXT", captured_systems[0])
-            self.assertIn("dataclasses and unittest", captured_systems[0])
+            system_msg = captured_payloads[0][0]
+            user_msg = captured_payloads[0][-1]
+            self.assertEqual(system_msg["role"], "system")
+            self.assertNotIn("dataclasses and unittest", system_msg["content"])
+            self.assertEqual(user_msg["role"], "user")
+            self.assertIn("<personal_memory>", user_msg["content"])
+            self.assertIn("dataclasses and unittest", user_msg["content"])
 
             # Test REPL :memory, :remember, and :save-session commands
             inp = io.StringIO(":memory\n:remember We deploy on Apple Silicon 8 GB RAM.\n:quit\n")

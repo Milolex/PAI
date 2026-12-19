@@ -704,8 +704,8 @@ def build_parser() -> argparse.ArgumentParser:
         "-p",
         "--provider",
         choices=VALID_PROVIDERS,
-        default="dry-run",
-        help="Response provider: dry-run (routing only) or ollama (native local LLM via Ollama).",
+        default=None,
+        help="Response provider: dry-run (routing only) or ollama (defaults to `default_provider` in providers.json).",
     )
     parser.add_argument(
         "--providers-config",
@@ -791,6 +791,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Disable automatic queueing of low-confidence contexts into the review queue.",
     )
     parser.add_argument(
+        "--private",
+        action="store_true",
+        help="Ephemeral privacy mode: disables memory vault access and review-queue logging for this run.",
+    )
+    parser.add_argument(
+        "--download-model",
+        action="store_true",
+        help="Explicitly allow downloading the ONNX embedding model if it is not yet cached locally.",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -833,10 +843,11 @@ def main(
             providers_config_path=args.providers_config,
             examples_path=args.examples,
             learned_path=args.learned,
-            auto_capture_uncertain=not args.no_auto_review,
-            enable_memory=not args.no_memory,
+            auto_capture_uncertain=not (args.no_auto_review or args.private),
+            enable_memory=not (args.no_memory or args.private),
             memory_config_path=args.memory_config,
             memory_dir=args.memory_dir,
+            allow_model_download=args.download_model,
         )
     except RouterError as exc:
         stderr.write(f"Configuration error: {exc}\n")
@@ -966,7 +977,7 @@ def _execute_single(
     stderr: TextIO,
 ) -> int:
     try:
-        _render_execution(
+        response = _render_execution(
             router,
             text,
             verbose=verbose,
@@ -981,6 +992,8 @@ def _execute_single(
         return 1
 
     stdout.flush()
+    if response is not None and response.skipped:
+        return 1
     return 0
 
 
