@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 from local_ai_router.analyzers.embeddings import EmbeddingBackend, dot_product
-from local_ai_router.exceptions import InvalidInputError
+from local_ai_router.exceptions import ConfigError, InvalidInputError
 from local_ai_router.memory.base import MemoryStore
 from local_ai_router.memory.config import MemoryConfig
 from local_ai_router.memory.markdown import (
@@ -111,6 +111,11 @@ class SQLiteMemoryStore(MemoryStore):
         with self._db_session() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS vault_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS notes (
                     note_id TEXT PRIMARY KEY,
                     rel_path TEXT NOT NULL,
@@ -155,6 +160,21 @@ class SQLiteMemoryStore(MemoryStore):
                 self._fts_enabled = True
             except sqlite3.OperationalError:
                 self._fts_enabled = False
+
+            current_vault = str(self._config.vault_dir.resolve())
+            row = conn.execute(
+                "SELECT value FROM vault_meta WHERE key = 'vault_root'"
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO vault_meta (key, value) VALUES ('vault_root', ?)",
+                    (current_vault,),
+                )
+            elif row["value"] != current_vault:
+                raise ConfigError(
+                    f"Memory index database '{self._config.index_db_path}' is bound to vault "
+                    f"'{row['value']}' and cannot be shared with '{current_vault}'."
+                )
 
     def _active_model_name(self) -> str:
         return self._backend.model_name if self._backend is not None else "fts-only"
@@ -325,13 +345,14 @@ class SQLiteMemoryStore(MemoryStore):
     def _fts_lexical_scores(self, conn: sqlite3.Connection, query: str) -> dict[int, float]:
         if not self._fts_enabled:
             return {}
-        fts_query = _build_fts_query(query)
-        if not fts_query:
+        query_tokens = list(dict.fromkeys(_FTS_TOKEN_RE.findall(query.lower())))[:12]
+        if not query_tokens:
             return {}
+        fts_query = " OR ".join(f'"{tok}"' for tok in query_tokens)
         try:
             rows = conn.execute(
                 """
-                SELECT chunk_id, bm25(chunks_fts) AS rank
+                SELECT chunk_id, title, heading, content, bm25(chunks_fts) AS rank
                 FROM chunks_fts
                 WHERE chunks_fts MATCH ?
                 ORDER BY rank
@@ -345,14 +366,60 @@ class SQLiteMemoryStore(MemoryStore):
         if not rows:
             return {}
 
-        # SQLite bm25() returns negative numbers where more negative == better match
+        # Combine BM25 rank with direct query-token coverage so small vaults (1-3 notes,
+        # where SQLite FTS5 IDF approaches 0) still score exact lexical matches accurately.
+        query_token_set = set(query_tokens)
         scores: dict[int, float] = {}
         for row in rows:
             raw_rank = abs(float(row["rank"]))
-            # Smoothly map bm25 magnitude into [0.05, 0.30]
-            normalized = min(0.30, 0.08 + (0.22 * (raw_rank / (raw_rank + 2.0))))
+            bm25_component = 0.08 + (0.22 * (raw_rank / (raw_rank + 2.0)))
+
+            haystack = f"{row['title']} {row['heading']} {row['content']}".lower()
+            doc_tokens = set(_FTS_TOKEN_RE.findall(haystack))
+            matched_ratio = len(query_token_set & doc_tokens) / len(query_token_set)
+            coverage_component = 0.10 + (0.20 * matched_ratio)
+
+            normalized = min(0.30, max(bm25_component, coverage_component))
             scores[int(row["chunk_id"])] = round(normalized, 4)
         return scores
+
+    def _is_note_currently_allowed(
+        self,
+        conn: sqlite3.Connection,
+        note_id: str,
+        rel_path: str,
+        cache: dict[str, bool],
+    ) -> bool:
+        """Verify live on-disk note status/tags so new `no_ai` opt-outs take effect immediately."""
+        if note_id in cache:
+            return cache[note_id]
+
+        vault_root = self._config.vault_dir.resolve()
+        try:
+            file_path = ensure_within_vault(vault_root, vault_root / rel_path)
+        except InvalidInputError:
+            self._delete_note_rows(conn, note_id)
+            cache[note_id] = False
+            return False
+
+        if not file_path.is_file():
+            self._delete_note_rows(conn, note_id)
+            cache[note_id] = False
+            return False
+
+        try:
+            live_note = parse_markdown_file(file_path, vault_root)
+        except OSError:
+            cache[note_id] = False
+            return False
+
+        if not live_note.is_active or live_note.is_ai_excluded:
+            self._delete_note_rows(conn, note_id)
+            cache[note_id] = False
+            return False
+
+        cache[note_id] = True
+        return True
 
     def _resolve_linked_note_id(
         self,
@@ -401,13 +468,15 @@ class SQLiteMemoryStore(MemoryStore):
                 SELECT
                     c.chunk_id, c.note_id, c.section_index, c.heading, c.content,
                     c.estimated_tokens, c.embedding_json,
-                    n.title, n.links_json, n.updated_at
+                    n.rel_path, n.title, n.links_json, n.updated_at
                 FROM chunks c
                 JOIN notes n ON n.note_id = c.note_id
                 """
             ).fetchall()
 
             all_note_ids = {row["note_id"] for row in rows}
+            rel_path_by_note = {row["note_id"]: row["rel_path"] for row in rows}
+            live_access_cache: dict[str, bool] = {}
             lead_chunk_by_note: dict[str, sqlite3.Row] = {}
             for row in rows:
                 nid = row["note_id"]
@@ -468,6 +537,10 @@ class SQLiteMemoryStore(MemoryStore):
             for hit in scored_hits:
                 if len(selected) >= k:
                     break
+                if not self._is_note_currently_allowed(
+                    conn, hit.note_id, rel_path_by_note.get(hit.note_id, ""), live_access_cache
+                ):
+                    continue
                 if used_tokens + hit.estimated_tokens > budget:
                     continue
                 selected.append(hit)
@@ -487,6 +560,10 @@ class SQLiteMemoryStore(MemoryStore):
                 for link_score, target_id in linked_candidates:
                     lead = lead_chunk_by_note.get(target_id)
                     if lead is None:
+                        continue
+                    if not self._is_note_currently_allowed(
+                        conn, target_id, rel_path_by_note.get(target_id, ""), live_access_cache
+                    ):
                         continue
                     remaining = budget - used_tokens
                     if remaining < 40:

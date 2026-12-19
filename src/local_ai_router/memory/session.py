@@ -79,8 +79,18 @@ class SessionMemory:
             return list(self._history)
 
     def format_summary_block(self) -> str:
-        """Return a prompt-ready rolling summary block if one has been generated."""
-        summary = self.rolling_summary.strip()
+        """Return a prompt-ready rolling summary block, including any in-flight/pending overflow turns."""
+        with self._lock:
+            summary = self._rolling_summary.strip()
+            pending = list(self._in_flight_batch) + list(self._overflow_buffer)
+
+        if pending:
+            summary = extractive_fallback_summary(
+                summary,
+                pending,
+                max_chars=self._rolling.max_summary_chars,
+            ).strip()
+
         if not summary:
             return ""
         return f"[Earlier Conversation Summary]\n{summary}"

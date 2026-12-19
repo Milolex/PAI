@@ -91,6 +91,8 @@ def _format_response_footer(response: ProviderResponse) -> str:
     if response.completion_tokens is not None and response.elapsed_ms > 0:
         tok_s = response.completion_tokens / (response.elapsed_ms / 1000.0)
         parts.append(f"{response.completion_tokens} tok ({tok_s:.1f} tok/s)")
+    if response.truncated:
+        parts.append(f"TRUNCATED ({response.done_reason})")
     return f"  [{' | '.join(parts)}]"
 
 

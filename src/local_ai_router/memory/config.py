@@ -160,14 +160,16 @@ def load_memory_config(
     except OSError as exc:
         raise ConfigError(f"Failed to read '{target}': {exc}") from exc
 
+    raw = dict(raw)
     if vault_dir_override is not None:
-        raw = dict(raw)
-        default_vault = _resolve_path(str(raw.get("vault_dir", "memory")).strip(), REPO_ROOT)
-        override_vault = _resolve_path(str(vault_dir_override).strip(), REPO_ROOT)
-        raw["vault_dir"] = str(override_vault)
-        if override_vault != default_vault:
-            base_db = _resolve_path(str(raw.get("index_db_path", ".cache/memory_index.db")).strip(), REPO_ROOT)
-            vault_hash = hashlib.sha256(str(override_vault).encode("utf-8")).hexdigest()[:12]
+        raw["vault_dir"] = str(vault_dir_override)
+
+    default_repo_vault = (REPO_ROOT / "memory").resolve()
+    configured_vault = _resolve_path(str(raw.get("vault_dir", "memory")).strip(), REPO_ROOT)
+    if configured_vault != default_repo_vault:
+        base_db = _resolve_path(str(raw.get("index_db_path", ".cache/memory_index.db")).strip(), REPO_ROOT)
+        vault_hash = hashlib.sha256(str(configured_vault).encode("utf-8")).hexdigest()[:12]
+        if not base_db.stem.endswith(f"_{vault_hash}"):
             raw["index_db_path"] = str(base_db.with_name(f"{base_db.stem}_{vault_hash}{base_db.suffix}"))
 
     return load_memory_config_from_dict(raw, base_dir=REPO_ROOT, source_path=str(target))

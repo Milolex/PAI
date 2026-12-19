@@ -119,6 +119,12 @@ class ProviderResponse:
     skipped: bool = False
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    done_reason: str | None = None
+
+    @property
+    def truncated(self) -> bool:
+        """Return True when the model stopped because it reached its output token limit."""
+        return (self.done_reason or "").strip().lower() == "length"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -130,4 +136,6 @@ class ProviderResponse:
             "skipped": self.skipped,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
+            "done_reason": self.done_reason,
+            "truncated": self.truncated,
         }

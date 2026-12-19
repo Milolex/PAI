@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from local_ai_router.analyzers.embeddings import EmbeddingBackend, l2_normalize
 from local_ai_router.cli import run_interactive
-from local_ai_router.exceptions import InvalidInputError
+from local_ai_router.exceptions import ConfigError, InvalidInputError
 from local_ai_router.memory import (
     DEFAULT_MEMORY_CONFIG_PATH,
     RollingSummaryConfig,
@@ -327,6 +327,65 @@ class TestObsidianMarkdownAndSQLiteStore(unittest.TestCase):
                 res = store.retrieve(bad_query, priority=Priority.LOW, include_profile=False)
                 self.assertIsNotNone(res)
 
+    def test_fts_only_positive_and_negative_control_in_small_vault(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cfg = _make_memory_config(tmp)
+            cfg.vault_dir.mkdir(parents=True, exist_ok=True)
+            (cfg.vault_dir / "public.md").write_text(
+                "---\ntitle: Public Note\ntags: [dev]\nstatus: active\nupdated_at: 2026-12-19\n---\n"
+                "Usamos Python y PostgreSQL.\n",
+                encoding="utf-8",
+            )
+            store = SQLiteMemoryStore(cfg, embedding_backend=None)
+            store.sync_vault()
+
+            pos = store.retrieve("Python PostgreSQL", priority=Priority.MEDIUM, include_profile=False)
+            self.assertEqual(len(pos.hits), 1)
+            self.assertEqual(pos.hits[0].note_id, "public")
+
+            neg = store.retrieve("Kubernetes Terraform", priority=Priority.MEDIUM, include_profile=False)
+            self.assertEqual(len(neg.hits), 0)
+
+    def test_vault_meta_rejects_mismatched_vault_sharing_same_db(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            shared_db = tmp / "shared.db"
+            cfg_a = load_memory_config_from_dict(
+                {"vault_dir": str(tmp / "vault_a"), "index_db_path": str(shared_db)},
+                base_dir=tmp,
+            )
+            cfg_b = load_memory_config_from_dict(
+                {"vault_dir": str(tmp / "vault_b"), "index_db_path": str(shared_db)},
+                base_dir=tmp,
+            )
+            SQLiteMemoryStore(cfg_a, embedding_backend=None)
+            with self.assertRaises(ConfigError):
+                SQLiteMemoryStore(cfg_b, embedding_backend=None)
+
+    def test_no_ai_tag_added_mid_session_takes_effect_immediately(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cfg = _make_memory_config(tmp)
+            cfg.vault_dir.mkdir(parents=True, exist_ok=True)
+            note_file = cfg.vault_dir / "dynamic.md"
+            note_file.write_text(
+                "---\ntitle: Dynamic\ntags: [dev]\nstatus: active\nupdated_at: 2026-12-19\n---\n"
+                "Postgres migration plan.\n",
+                encoding="utf-8",
+            )
+            store = SQLiteMemoryStore(cfg, embedding_backend=_TopicVectorBackend())
+            store.sync_vault()
+            self.assertTrue(store.retrieve("Postgres migration", include_profile=False).hits)
+
+            # User adds `no_ai` without calling sync_vault()
+            note_file.write_text(
+                "---\ntitle: Dynamic\ntags: [no_ai]\nstatus: active\nupdated_at: 2026-12-19\n---\n"
+                "Postgres migration plan.\n",
+                encoding="utf-8",
+            )
+            self.assertFalse(store.retrieve("Postgres migration", include_profile=False).hits)
+
 
 class TestRollingSessionMemory(unittest.TestCase):
     def test_background_rolling_summary_and_reset(self) -> None:
@@ -387,6 +446,8 @@ class TestRollingSessionMemory(unittest.TestCase):
         orig_wait = session.wait_for_summary
         session.wait_for_summary = lambda timeout=0.0: orig_wait(timeout=0.01)  # type: ignore[method-assign]
         try:
+            # While worker is blocked, pending fact must remain visible to next chat turn AND export
+            self.assertIn("unique-turn-1-fact", session.format_summary_block())
             summary_text = session.build_session_summary_text()
             self.assertIn("unique-turn-1-fact", summary_text)
             self.assertIn("turn-2", summary_text)
