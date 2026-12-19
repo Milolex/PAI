@@ -38,23 +38,24 @@ PAI/
 │   ├── adversarial_cases.json        # 12 adversarial / edge-case regression prompts
 │   └── eval_suite.py                 # Reproducible offline regression runner (--base-only / --all)
 ├── config/
-│   ├── rules.json                    # Thresholds, structural weights, rules & local tiers
-│   ├── providers.json                # Local Ollama URL, loopback policy, keep_alive & tier models
-│   ├── memory.json                   # Vault dir, token budgets, thresholds & rolling summary config
-│   ├── semantic_examples.json        # Multilingual base reference examples
-│   └── learned_examples.example.json # Schema template for private learned memory
-├── memory.example/                   # Tracked Markdown templates for Obsidian-style vault
+│   ├── rules.json                         # Thresholds, structural weights, rules & local tiers
+│   ├── providers.json                     # 8 GB laptop Ollama profile (single_resident_model, loopback)
+│   ├── providers.16gb-server.example.json # Template profile for 16 GB RAM Ubuntu Server deployment
+│   ├── memory.json                        # Vault dir, token budgets, thresholds & rolling summary config
+│   ├── semantic_examples.json             # Multilingual base reference examples
+│   └── learned_examples.example.json      # Schema template for private learned memory
+├── memory.example/                        # Tracked Markdown templates for Obsidian-style vault
 ├── src/local_ai_router/
-│   ├── analyzers/                    # base, embeddings, heuristic, semantic, hybrid
-│   ├── memory/                       # base, config, markdown, models, session, sqlite_store
-│   ├── providers/                    # RouteProvider ABC, LocalDryRunProvider, OllamaProvider
-│   ├── cli.py                        # CLI + interactive console (REPL)
-│   ├── config.py                     # Strict JSON configuration loader & validator
-│   ├── exceptions.py                 # Domain exceptions
-│   ├── learning.py                   # LearningStore & ReviewQueue (atomic persistence)
-│   ├── models.py                     # Immutable dataclasses & Priority enum
-│   └── router.py                     # AIRouter orchestrator
-├── tests/                            # 70 unit & integration tests (offline, mocked HTTP/embeddings)
+│   ├── analyzers/                         # base, embeddings, heuristic, semantic, hybrid
+│   ├── memory/                            # base, config, markdown, models, session, sqlite_store
+│   ├── providers/                         # base, config, context (ContextAssembler), ollama
+│   ├── cli.py                             # CLI + interactive console (REPL)
+│   ├── config.py                          # Strict JSON configuration loader & validator
+│   ├── exceptions.py                      # Domain exceptions
+│   ├── learning.py                        # LearningStore & ReviewQueue (atomic persistence)
+│   ├── models.py                          # Immutable dataclasses & Priority enum
+│   └── router.py                          # AIRouter orchestrator (with follow-up routing context)
+├── tests/                                 # 77 unit & integration tests (offline, mocked HTTP/embeddings)
 ├── LICENSE
 ├── main.py
 └── pyproject.toml
@@ -134,7 +135,7 @@ ollama pull qwen2.5:3b
 ## Testing & Regression Suite
 
 ```bash
-# Unit & integration test suite (70 tests, offline, zero ResourceWarnings)
+# Unit & integration test suite (77 tests, offline, zero ResourceWarnings)
 .venv/bin/python -W error::ResourceWarning -m unittest discover -s tests -v
 
 # Reproducible base-only regression suite (ignores local learned_examples.json)

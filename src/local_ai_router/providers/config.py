@@ -35,6 +35,7 @@ class OllamaConfig:
     tiers: dict[Priority, OllamaTierConfig]
     max_history_turns: int = 6
     allow_remote_host: bool = False
+    single_resident_model: bool = True
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,10 @@ def load_providers_config_from_dict(
             "Use 127.0.0.1/localhost or explicitly set `ollama.allow_remote_host: true`."
         )
 
+    single_resident_model = ollama_raw.get("single_resident_model", True)
+    if not isinstance(single_resident_model, bool):
+        raise ConfigError("Field 'ollama.single_resident_model' must be a boolean.")
+
     timeout_seconds = ollama_raw.get("timeout_seconds", 90)
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or timeout_seconds < 1:
         raise ConfigError("Field 'ollama.timeout_seconds' must be an integer >= 1.")
@@ -161,6 +166,7 @@ def load_providers_config_from_dict(
             tiers=tiers,
             max_history_turns=max_history_turns,
             allow_remote_host=allow_remote_host,
+            single_resident_model=single_resident_model,
         ),
         source_path=source_path,
     )

@@ -117,6 +117,16 @@ class TestHeuristicAnalyzer(unittest.TestCase):
         with self.assertRaises(InvalidInputError):
             self.analyzer.analyze(huge)
 
+    def test_heuristic_confidence_is_honest_without_signals(self) -> None:
+        no_signal = self.analyzer.analyze("Explain why the sky appears blue during midday.")
+        self.assertEqual(no_signal.signals, ())
+        self.assertLess(no_signal.confidence, 0.55)
+
+        strong = self.analyzer.analyze(
+            "Critical production outage with error 500, deadlock, and architecture failure."
+        )
+        self.assertLessEqual(strong.confidence, 0.85)
+
 
 if __name__ == "__main__":
     unittest.main()

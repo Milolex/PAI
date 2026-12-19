@@ -228,13 +228,24 @@ class TestObsidianMarkdownAndSQLiteStore(unittest.TestCase):
             self.assertEqual(conflict.action, "conflict")
             self.assertEqual(conflict.conflicts[0].note_id, first.note_id)
 
-            # Updating existing note appends the update and keeps single note
+            # Updating existing note promotes new content and archives old body under Previous / Superseded
             updated = store.remember(
                 "Upgraded to PostgreSQL 16.",
                 update_note_id=first.note_id,
             )
             self.assertEqual(updated.action, "updated")
             self.assertEqual(store.stats()["notes_count"], 1)
+
+            raw_md = Path(updated.file_path).read_text(encoding="utf-8")
+            self.assertIn("Upgraded to PostgreSQL 16.", raw_md)
+            self.assertIn("## Previous / Superseded", raw_md)
+            self.assertIn("PostgreSQL 15", raw_md)
+
+            # RAG retrieval only returns active truth (superseded section is excluded from indexed chunks)
+            retrieved = store.retrieve("PostgreSQL database", priority=Priority.MEDIUM, include_profile=False)
+            self.assertEqual(len(retrieved.hits), 1)
+            self.assertIn("PostgreSQL 16", retrieved.hits[0].content)
+            self.assertNotIn("PostgreSQL 15", retrieved.hits[0].content)
 
     def test_vault_override_isolates_sqlite_index_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

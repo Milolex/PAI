@@ -4,6 +4,7 @@
   "ollama": {
     "base_url": "http://127.0.0.1:11434",
     "allow_remote_host": false,
+    "single_resident_model": true,
     "timeout_seconds": 90,
     "default_keep_alive": "2m",
     "max_history_turns": 6,

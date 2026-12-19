@@ -6,6 +6,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass
+from typing import Sequence
 
 from local_ai_router.analyzers.base import ContextAnalyzer
 from local_ai_router.config import RouterConfig, RuleGroup
@@ -323,7 +324,7 @@ class HeuristicAnalyzer(ContextAnalyzer):
         raw_score = sum(signal.score for signal in signals)
         clamped_score = max(0, min(100, raw_score))
         priority = self._resolve_priority(clamped_score)
-        confidence = self._estimate_confidence(clamped_score, priority)
+        confidence = self._estimate_confidence(clamped_score, priority, signals)
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
         return ClassificationResult(
@@ -351,7 +352,16 @@ class HeuristicAnalyzer(ContextAnalyzer):
             return Priority.MEDIUM
         return Priority.LOW
 
-    def _estimate_confidence(self, score: int, priority: Priority) -> float:
+    def _estimate_confidence(
+        self,
+        score: int,
+        priority: Priority,
+        signals: Sequence[Signal] = (),
+    ) -> float:
+        # Honest degraded-mode calibration: absence of keywords is NOT high certainty.
+        if not signals:
+            return 0.48
+
         thresholds = self._config.thresholds
         if priority == Priority.LOW:
             distance = thresholds.medium_min - score
@@ -364,4 +374,10 @@ class HeuristicAnalyzer(ContextAnalyzer):
             span = max(1, (thresholds.high_min - thresholds.medium_min) / 2)
 
         normalized_margin = min(1.0, max(0.0, distance / span))
-        return round(0.55 + (0.44 * normalized_margin), 3)
+        has_substantive = any(s.category in {"urgency", "technical", "complexity"} for s in signals)
+        if not has_substantive:
+            # Simplicity or structure-only matches stay conservatively capped.
+            return round(0.55 + (0.21 * normalized_margin), 3)
+
+        # Pure lexical heuristics never claim > 85% certainty without semantic validation.
+        return round(0.58 + (0.27 * normalized_margin), 3)

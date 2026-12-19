@@ -93,6 +93,19 @@ def _format_response_footer(response: ProviderResponse) -> str:
         parts.append(f"{response.completion_tokens} tok ({tok_s:.1f} tok/s)")
     if response.truncated:
         parts.append(f"TRUNCATED ({response.done_reason})")
+    if response.context_budget and response.context_budget.get("degraded"):
+        dropped = int(response.context_budget.get("dropped_history_messages", 0))
+        tags: list[str] = []
+        if dropped > 0:
+            tags.append(f"-{dropped} hist")
+        if response.context_budget.get("memory_trimmed"):
+            tags.append("mem-trimmed")
+        elif response.context_budget.get("memory_omitted"):
+            tags.append("mem-omitted")
+        if response.context_budget.get("user_prompt_trimmed"):
+            tags.append("prompt-trimmed")
+        detail = f" ({', '.join(tags)})" if tags else ""
+        parts.append(f"ctx-trimmed{detail}")
     return f"  [{' | '.join(parts)}]"
 
 
@@ -370,7 +383,7 @@ def _render_execution(
     extra_memory_context: str | None = None,
 ) -> ProviderResponse | None:
     if only_priority or router.provider.name == "dry-run":
-        decision = router.route(text)
+        decision = router.route(text, history=history)
         stdout.write(
             format_decision(
                 decision,
@@ -399,7 +412,7 @@ def _render_execution(
         stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
         return response
 
-    decision = router.route(text)
+    decision = router.route(text, history=history)
     stdout.write(
         format_decision(
             decision,

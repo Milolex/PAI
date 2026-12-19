@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -35,6 +37,59 @@ from local_ai_router.providers.ollama import OllamaProvider
 
 VALID_MODES = ("auto", "hybrid", "semantic", "heuristic")
 VALID_PROVIDERS = ("dry-run", "ollama")
+
+_STANDALONE_SIMPLE_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:"
+    r"hola|hello|hi|hey|ok|okay|listo|vale|genial|perfecto|entendido|gracias|muchas gracias|"
+    r"thanks|thank you|bye|adios|adiós|chao|salir|"
+    r"(?:ahora\s+)?(?:traduce(?:lo|la)?|translate(?:\s+it)?|p[aá]salo|ponlo)\s+(?:al|a|to|in|en)\s+(?:ingl[eé]s|espa[nñ]ol|english|spanish)"
+    r"|(?:en\s+ingl[eé]s|en\s+espa[nñ]ol|in\s+english|in\s+spanish)(?:\s+por\s+favor|\s+please)?"
+    r")\b[\s.!?,]*$",
+    flags=re.IGNORECASE,
+)
+
+_FOLLOWUP_CUE_RE = re.compile(
+    r"(?:"
+    r"\b(?:ahora|eso|esto|ese|esa|lo\s+mismo|mismo|misma|hazlo|esc[aá]lalo|aj[uú]stalo|"
+    r"optim[ií]zalo|agr[eé]galo|a[nñ][aá]delo|refactor[ií]zalo|c[aá]mbialo|mej[oó]ralo|"
+    r"[uú]salo|pru[eé]balo|expl[ií]calo|corr[ií]gelo|con\s+eso|sin\s+eso|y\s+si|y\s+para|"
+    r"now|that|this|same|instead|what\s+about|how\s+about|"
+    r"scale\s+it|make\s+it|refactor\s+it|optimize\s+it|add\s+it|change\s+it|test\s+it|"
+    r"explain\s+it|fix\s+it|extend\s+it|adapt\s+it)\b"
+    r")",
+    flags=re.IGNORECASE,
+)
+
+
+def _resolve_routing_context(
+    context: str,
+    history: Sequence[ChatMessage] | None,
+) -> tuple[str, bool]:
+    """Enrich short anaphoric follow-ups with the most recent user objective without distorting standalone turns."""
+    if not history:
+        return context, False
+
+    stripped = context.strip()
+    if not stripped or len(stripped) > 120 or len(stripped.split()) > 20:
+        return context, False
+
+    if _STANDALONE_SIMPLE_FOLLOWUP_RE.match(stripped):
+        return context, False
+
+    if not _FOLLOWUP_CUE_RE.search(stripped):
+        return context, False
+
+    prev_user = ""
+    for msg in reversed(history):
+        if msg.role == "user" and msg.content.strip():
+            prev_user = " ".join(msg.content.strip().split())
+            break
+
+    if not prev_user:
+        return context, False
+
+    snippet = prev_user[:180].rstrip() + ("..." if len(prev_user) > 180 else "")
+    return f"{stripped} (Follow-up to: {snippet})", True
 
 
 class AIRouter:
@@ -288,14 +343,29 @@ class AIRouter:
         if self._memory_store is not None:
             self._memory_store.sync_vault()
 
-    def route(self, context: str) -> RoutingDecision:
+    def route(
+        self,
+        context: str,
+        *,
+        history: Sequence[ChatMessage] | None = None,
+    ) -> RoutingDecision:
         """Analyze context locally, resolve route target, and capture uncertain items for review."""
-        classification = self._analyzer.analyze(context)
+        routing_input, used_followup = _resolve_routing_context(context, history)
+        classification = self._analyzer.analyze(routing_input)
+        if used_followup:
+            classification = replace(
+                classification,
+                metrics={**classification.metrics, "followup_context_used": True},
+            )
         target = self._config.routes[classification.priority]
         self._provider.prepare_dispatch(context, target)
 
         self._last_queued_for_review = False
-        if self._auto_capture_uncertain and self._should_queue_for_review(context, classification):
+        if (
+            self._auto_capture_uncertain
+            and not used_followup
+            and self._should_queue_for_review(context, classification)
+        ):
             max_sim = classification.metrics.get("max_similarity")
             self._last_queued_for_review = self._review_queue.enqueue(
                 text=context,
@@ -334,7 +404,7 @@ class AIRouter:
         on_token: TokenCallback | None = None,
     ) -> tuple[RoutingDecision, ProviderResponse]:
         """Route context, retrieve relevant vault memory within budget, and invoke provider."""
-        decision = self.route(context)
+        decision = self.route(context, history=history)
         memory_blocks: list[str] = []
 
         if extra_memory_context and extra_memory_context.strip():

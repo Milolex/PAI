@@ -120,6 +120,7 @@ class ProviderResponse:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     done_reason: str | None = None
+    context_budget: dict[str, Any] | None = None
 
     @property
     def truncated(self) -> bool:
@@ -127,7 +128,7 @@ class ProviderResponse:
         return (self.done_reason or "").strip().lower() == "length"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "content": self.content,
             "model": self.model,
             "provider": self.provider_name,
@@ -139,3 +140,6 @@ class ProviderResponse:
             "done_reason": self.done_reason,
             "truncated": self.truncated,
         }
+        if self.context_budget is not None:
+            payload["context_budget"] = self.context_budget
+        return payload

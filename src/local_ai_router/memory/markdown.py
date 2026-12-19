@@ -145,6 +145,10 @@ def chunk_markdown_by_headings(
     chunks: list[MarkdownChunk] = []
     idx = 0
     for heading, sec_lines in sections:
+        # Skip superseded historical sections so outdated facts stay readable in Obsidian
+        # without competing against current facts in RAG retrieval.
+        if heading.strip().lower().startswith("previous / superseded"):
+            continue
         text = "\n".join(sec_lines).strip()
         if not text:
             continue
@@ -339,31 +343,72 @@ def update_markdown_note(
     new_content: str,
     section_heading: str | None = None,
 ) -> Path:
-    """Append an updated note section and refresh `updated_at` in frontmatter atomically."""
+    """Promote new content as active truth while archiving previous body under a superseded heading."""
     raw_text = file_path.read_text(encoding="utf-8")
     today = utc_today_iso()
 
+    meta, body = _parse_frontmatter(raw_text)
+    prev_date = str(meta.get("updated_at", "")).strip() or today
+
     if _FRONTMATTER_RE.match(raw_text):
-        if re.search(r"^updated_at\s*:", raw_text, flags=re.MULTILINE):
-            updated = re.sub(
+        fm_match = _FRONTMATTER_RE.match(raw_text)
+        assert fm_match is not None
+        fm_block = fm_match.group(0)
+        if re.search(r"^updated_at\s*:", fm_block, flags=re.MULTILINE):
+            fm_updated = re.sub(
                 r"^updated_at\s*:.*$",
                 f"updated_at: {today}",
-                raw_text,
+                fm_block,
                 count=1,
                 flags=re.MULTILINE,
             )
         else:
-            updated = raw_text.replace("\n---\n", f"\nupdated_at: {today}\n---\n", 1)
+            fm_updated = fm_block.replace("\n---", f"\nupdated_at: {today}\n---", 1)
     else:
-        updated = (
+        fm_updated = (
             f"---\n"
             f"title: {file_path.stem}\n"
             f"status: active\n"
             f"updated_at: {today}\n"
-            f"---\n\n{raw_text}"
+            f"---\n\n"
         )
 
-    heading = section_heading or f"Update ({today})"
-    addition = f"\n\n## {heading}\n{new_content.strip()}\n"
-    _atomic_write(file_path, updated.rstrip() + addition)
+    # Preserve leading H1 title line if present; separate active content from existing superseded log
+    body_lines = body.strip().splitlines()
+    h1_line = ""
+    rest_lines = body_lines
+    if body_lines and re.match(r"^#\s+\S", body_lines[0]):
+        h1_line = body_lines[0].strip()
+        rest_lines = body_lines[1:]
+
+    superseded_marker = re.compile(r"^##\s+Previous\s*/\s*Superseded\b", flags=re.IGNORECASE)
+    active_prev_lines: list[str] = []
+    existing_history_lines: list[str] = []
+    in_history = False
+    for line in rest_lines:
+        if superseded_marker.match(line.strip()):
+            in_history = True
+        if in_history:
+            existing_history_lines.append(line)
+        else:
+            active_prev_lines.append(line)
+
+    active_prev_text = "\n".join(active_prev_lines).strip()
+    existing_history_text = "\n".join(existing_history_lines).strip()
+
+    parts: list[str] = []
+    if h1_line:
+        parts.append(h1_line)
+    if section_heading:
+        parts.append(f"## {section_heading}\n{new_content.strip()}")
+    else:
+        parts.append(new_content.strip())
+
+    if active_prev_text:
+        parts.append(f"## Previous / Superseded ({prev_date})\n{active_prev_text}")
+    if existing_history_text:
+        parts.append(existing_history_text)
+
+    final_doc = fm_updated.rstrip() + "\n\n" + "\n\n".join(parts) + "\n"
+    _atomic_write(file_path, final_doc)
     return file_path
