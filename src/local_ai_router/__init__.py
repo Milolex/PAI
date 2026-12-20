@@ -41,22 +41,27 @@ from local_ai_router.models import (
     Signal,
 )
 from local_ai_router.providers import (
+    AssembledContext,
+    ContextAssembler,
     LocalDryRunProvider,
     OllamaConfig,
     OllamaProvider,
     OllamaTierConfig,
     ProvidersConfig,
     RouteProvider,
+    estimate_tokens_conservative,
     load_providers_config,
 )
 from local_ai_router.router import AIRouter
 
 __all__ = [
     "AIRouter",
+    "AssembledContext",
     "ChatMessage",
     "ClassificationResult",
     "ConfigError",
     "ContextAnalyzer",
+    "ContextAssembler",
     "EmbeddingBackend",
     "FastEmbedBackend",
     "HeuristicAnalyzer",
@@ -91,6 +96,7 @@ __all__ = [
     "SessionMemory",
     "Signal",
     "SyncStats",
+    "estimate_tokens_conservative",
     "load_config",
     "load_memory_config",
     "load_providers_config",
@@ -98,4 +104,4 @@ __all__ = [
     "parse_priority_alias",
 ]
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

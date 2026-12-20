@@ -1,4 +1,4 @@
-# PAI — Local AI Router
+# PAI — Local AI Router (`v0.6.0`)
 
 [![CI](https://github.com/Milolex/PAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Milolex/PAI/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -6,7 +6,7 @@
 
 > Building a 100% local, private, open-source Personal Artificial Intelligence (PAI), designed to evolve and learn alongside its user.
 
-This repository currently implements the **core local routing engine** of **PAI**: a lightweight, offline, open-source AI router that analyzes incoming English or Spanish context by complexity and urgency and classifies it into `LOW PRIORITY`, `MEDIUM PRIORITY`, or `HIGH PRIORITY` in **~15–30 ms on a standard home CPU** — with no GPU, no PyTorch, and no external cloud APIs.
+This repository implements the **local routing, personal memory vault, and Ollama execution core of PAI (`v0.6.0`)**: a lightweight, offline-first AI router and assistant engine that classifies English or Spanish context into `LOW PRIORITY`, `MEDIUM PRIORITY`, or `HIGH PRIORITY` in **~12–20 ms on a standard home CPU**, retrieves relevant Obsidian-style Markdown notes via SQLite FTS5 + shared ONNX embeddings, enforces a unified `num_ctx` token budget via `ContextAssembler`, and executes local LLMs through native Ollama — with no PyTorch and no cloud APIs.
 
 ---
 
@@ -145,31 +145,57 @@ ollama pull qwen2.5:3b
 .venv/bin/python benchmarks/eval_suite.py --all
 ```
 
-> **Note:** The 32-case suite in `benchmarks/` is an internal regression/smoke suite verifying routing invariants and edge cases, not an independent generalization benchmark.
+> **Note:** The 32-case suite in `benchmarks/` is an internal regression/smoke suite verifying routing invariants and edge cases, not an independent generalization benchmark. Independent holdout evaluation (`81` bilingual developer prompts, `--base-only`) measured `68/81` (`84.0%`, `0% HIGH→LOW`) for both `semantic` and `hybrid` modes.
+
+---
+
+## Known Limitations & Pending Follow-Ups (`v0.6.0`)
+
+- **Follow-up routing edge cases (observed on the 81-case holdout, kept separate from training):**
+  1. **Self-contained short title / format variations:** Phrasings outside the current standalone patterns (e.g., *"Give this conversation a three-word title"* immediately after a technical turn) can still inherit prior context and elevate from `LOW` to `MEDIUM`.
+  2. **Constraint-heavy follow-ups:** Short follow-ups that depend on complex multi-constraint history (e.g., requesting a migration rollback that preserves concurrent writes) can route to `MEDIUM` instead of `HIGH` until richer goal/constraint tracking is added.
+- **RAG paraphrase & cross-language recall:** Hybrid search (`MiniLM + FTS5`) achieved `81.8%` Recall@3 with `0%` false positives on irrelevant prompts, but cross-language paraphrases scoring near `0.32–0.42` can be filtered by the `0.42` relevance gate.
+- **`single_resident_model` policy scope:** This setting is a per-provider local summary-selection policy (reusing the provider instance's last loaded model or falling back to extractive summaries on `>= 7B` models); it does not monitor global Ollama memory residency across external processes or multiple PAI instances.
+- **Live tier & server coverage:** `MEDIUM`, `HIGH` (`7B`), and `config/providers.16gb-server.example.json` are schema- and mock-validated, but have not yet been benchmarked live on target 16 GB server hardware.
+- **Token estimation bounds:** `estimate_tokens_conservative()` covered `20/20` retrospective Ollama samples (`1.13×–1.87×` actual tokens), trading some usable window for safety; it is a heuristic bound rather than an exact model tokenizer count.
 
 ---
 
 ## External Model & Dependency Licenses
 
-PAI's own source code is released under the [MIT License](LICENSE). Optional local models downloaded separately carry their own upstream licenses:
+PAI's own original source code is released under the **[MIT License](LICENSE)**. External embedding models and local LLMs are **not bundled in this repository**: users download them separately (via FastEmbed or Ollama) and each model **retains its own upstream license**.
 
-| Component / Model | Purpose | Upstream License | Notes |
+### Scope of the Qwen Research License (`3B` variants)
+
+The `qwen2.5:3b` and `qwen2.5-coder:3b` variants are published under the **Qwen Research License Agreement**, **not** Apache 2.0:
+- Under Section 1(i) of the Qwen Research License, *"Non-Commercial"* is defined strictly as **research and evaluation purposes only**.
+- **Personal & commercial scope:** Personal experimentation, learning, benchmarking, and local evaluation align with research/evaluation use; however, **general-purpose everyday personal/productivity deployment or any commercial use outside research and evaluation is not granted under permissive Apache 2.0 terms** and requires reviewing the upstream license text and requesting a separate license from Alibaba Cloud.
+- **Current default configuration notice:** The current default `LOW PRIORITY` model in `config/providers.json` (`qwen2.5:3b`) is an **evaluation baseline configuration subject to the Qwen Research License terms**. Selecting a permissive (e.g., Apache 2.0) model for general use—such as non-thinking 4B candidates like [`Qwen3-4B-Instruct-2507`](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)—will be determined by empirical benchmarking in the next stage.
+
+### Verified License Matrix (All Profiles & Fallback Variants)
+
+| Component / Model | Where Used (`8 GB` & `16 GB` profiles) | Upstream License | Official Reference |
 |---|---|---|---|
-| `fastembed` / `tokenizers` | Local ONNX embedding runtime | Apache 2.0 | `onnxruntime` is MIT; `numpy` is BSD-3-Clause |
-| `paraphrase-multilingual-MiniLM-L12-v2` | Local 384d multilingual embeddings | Apache 2.0 | Cached locally in `.cache/models/` |
-| `qwen2.5:1.5b` / `qwen2.5:7b` / `qwen2.5-coder:7b` | Local Ollama LLM options | Apache 2.0 | Permissive commercial & personal use |
-| `qwen2.5:3b` / `qwen2.5-coder:3b` | Current default `LOW` / planned `MEDIUM` Ollama models | **Qwen Research License** | **Not Apache 2.0** — review upstream terms before commercial use; swap models in `config/providers.json` if strict Apache 2.0 is required |
+| `paraphrase-multilingual-MiniLM-L12-v2` | Local 384d ONNX router & vault embeddings | Apache 2.0 | [Hugging Face](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) |
+| `fastembed` / `tokenizers` / `onnxruntime` / `numpy` | Optional `[semantic]` CPU runtime | Apache 2.0 / MIT / BSD-3-Clause | [FastEmbed](https://github.com/qdrant/fastembed) |
+| `qwen2.5:0.5b` (`Qwen2.5-0.5B-Instruct`) | `8 GB` `LOW` fallback | Apache 2.0 | [Hugging Face](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) |
+| `qwen2.5:1.5b` (`Qwen2.5-1.5B-Instruct`) | `8 GB` & `16 GB` `LOW` / `MEDIUM` fallback | Apache 2.0 | [Hugging Face](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct) |
+| `qwen2.5:3b` (`Qwen2.5-3B-Instruct`) | Current default `LOW` & `MEDIUM`/`HIGH` fallback (both profiles) | **Qwen Research License** *(research & evaluation only)* | [Model Card](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct) · [License](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE) |
+| `qwen2.5-coder:3b` (`Qwen2.5-Coder-3B-Instruct`) | Planned `MEDIUM` & `HIGH` fallback (both profiles) | **Qwen Research License** *(research & evaluation only)* | [Model Card](https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct) · [License](https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct/blob/main/LICENSE) |
+| `qwen2.5:7b` (`Qwen2.5-7B-Instruct`) | `8 GB` & `16 GB` `HIGH` fallback | Apache 2.0 | [Hugging Face](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) |
+| `qwen2.5-coder:7b` (`Qwen2.5-Coder-7B-Instruct`) | Planned `HIGH` (both profiles) | Apache 2.0 | [Hugging Face](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct) |
+
+If your use case requires strictly permissive (Apache 2.0) weights immediately, override the model names in `config/providers.json` to Apache 2.0 variants (e.g., `qwen2.5:1.5b` or `qwen2.5-coder:7b` on 16 GB hardware) until a permissive 3B–4B non-thinking model is validated.
 
 ---
 
 ## Roadmap
 
-1. **A/B Evaluation & Holdout Benchmark:** measure single modern local model vs. multi-tier routing on real developer prompts (latency including model load, RAM, and quality).
-2. **Global Context Budget & 8 GB RAM Policy:** unified `num_ctx` token assembler and single-active-model summarization before enabling `MEDIUM` / `HIGH` tiers.
-3. **Local Server API (`feat/api-server`):** expose PAI over authenticated HTTP (e.g., for Ubuntu Server deployment and editor integrations).
+1. **Permissive Model Benchmarking & Tier Activation (`MEDIUM`/`HIGH`):** benchmark Apache 2.0 non-thinking candidates (e.g., `Qwen3-4B-Instruct-2507`) and live `7B` performance on target 16 GB hardware, plus resolve pending follow-up and RAG paraphrase edge cases.
+2. **Local Authenticated HTTP API (`feat/api-server`):** expose PAI over authenticated HTTP with per-`session_id` state for Ubuntu Server deployment and editor integrations.
 
 ---
 
 ## License
 
-PAI source code is released under the [MIT License](LICENSE). See the table above for third-party model licenses.
+PAI's original source code is released under the [MIT License](LICENSE). Third-party models are downloaded separately and remain subject to their respective upstream licenses listed above.
