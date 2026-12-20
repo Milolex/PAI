@@ -19,7 +19,7 @@ from local_ai_router.providers.config import (
     _is_loopback_host,
     load_providers_config,
 )
-from local_ai_router.providers.context import ContextAssembler, sanitize_memory_context
+from local_ai_router.providers.context import ContextAssembler, TokenCounter, sanitize_memory_context
 
 UrlOpenFn = Callable[..., Any]
 
@@ -83,13 +83,14 @@ class OllamaProvider(RouteProvider):
         config: OllamaConfig | None = None,
         *,
         urlopen_fn: UrlOpenFn | None = None,
+        token_counter: TokenCounter | None = None,
     ) -> None:
         self._config = config or load_providers_config().ollama
         self._urlopen: UrlOpenFn = _build_safe_urlopen(
             urlopen_fn,
             allow_remote_host=self._config.allow_remote_host,
         )
-        self._assembler = ContextAssembler()
+        self._assembler = ContextAssembler(token_counter=token_counter)
         self._last_loaded_model: str | None = None
 
     @property

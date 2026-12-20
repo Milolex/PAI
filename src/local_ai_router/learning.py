@@ -12,9 +12,15 @@ from typing import Any
 
 from local_ai_router.exceptions import ConfigError, InvalidInputError
 from local_ai_router.models import Priority
+from local_ai_router.paths import find_repo_root, get_cache_root, get_data_root
 
-DEFAULT_LEARNED_PATH = Path(__file__).resolve().parents[2] / "config" / "learned_examples.json"
-DEFAULT_REVIEW_QUEUE_PATH = Path(__file__).resolve().parents[2] / ".cache" / "review_queue.jsonl"
+_REPO_ROOT = find_repo_root()
+DEFAULT_LEARNED_PATH = (
+    (_REPO_ROOT / "config" / "learned_examples.json")
+    if _REPO_ROOT is not None
+    else (get_data_root() / "learned_examples.json")
+)
+DEFAULT_REVIEW_QUEUE_PATH = get_cache_root() / "review_queue.jsonl"
 
 
 def _utc_now_iso() -> str:

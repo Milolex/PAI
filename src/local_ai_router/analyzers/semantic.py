@@ -22,13 +22,10 @@ from local_ai_router.analyzers.embeddings import (
 from local_ai_router.exceptions import ConfigError, InvalidInputError
 from local_ai_router.learning import LearningStore, LearnOutcome
 from local_ai_router.models import ClassificationResult, Priority, Signal
+from local_ai_router.paths import get_cache_root, get_default_config_path, load_default_json_resource
 
-DEFAULT_SEMANTIC_EXAMPLES_PATH = (
-    Path(__file__).resolve().parents[3] / "config" / "semantic_examples.json"
-)
-DEFAULT_INDEX_CACHE_PATH = (
-    Path(__file__).resolve().parents[3] / ".cache" / "semantic_index.json"
-)
+DEFAULT_SEMANTIC_EXAMPLES_PATH = get_default_config_path("semantic_examples.json")
+DEFAULT_INDEX_CACHE_PATH = get_cache_root() / "semantic_index.json"
 
 
 @dataclass(frozen=True)
@@ -104,8 +101,12 @@ def load_semantic_config_from_dict(
 
 
 def load_semantic_config(path: str | Path | None = None) -> SemanticConfig:
-    """Load and validate `config/semantic_examples.json` from disk."""
-    target = Path(path) if path is not None else DEFAULT_SEMANTIC_EXAMPLES_PATH
+    """Load and validate `semantic_examples.json` from disk or packaged defaults."""
+    if path is None:
+        raw, source = load_default_json_resource("semantic_examples.json")
+        return load_semantic_config_from_dict(raw, source_path=source)
+
+    target = Path(path)
     if not target.is_file():
         raise ConfigError(f"Semantic examples file not found: {target}")
     try:

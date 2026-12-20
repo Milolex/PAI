@@ -52,6 +52,42 @@ class TestContextAssemblerAndTokenEstimator(unittest.TestCase):
         self.assertGreater(json_ratio, eng_ratio)
         self.assertGreater(punct_ratio, 1.8)
 
+    def test_estimator_covers_digits_and_mixed_identifiers_conservatively(self) -> None:
+        import random
+        import string
+
+        rng = random.Random(6007)
+        identifiers = "Review these synthetic variable names: " + " ".join(
+            "".join(rng.choice(string.ascii_letters) for _ in range(18)) for _ in range(50)
+        )
+        numbers = "Inspect these synthetic record numbers: " + " ".join(
+            "".join(rng.choice(string.digits) for _ in range(24)) for _ in range(50)
+        )
+
+        # Digits are tokenized ~1 tok/digit in Qwen2.5/Qwen3 BPE (50 * 24 = 1200 digits)
+        self.assertGreaterEqual(estimate_tokens_conservative(numbers), 1200)
+        # 50 random 18-char mixed-case identifiers (900 chars) fragment heavily (~0.65-0.90 tok/char)
+        self.assertGreaterEqual(estimate_tokens_conservative(identifiers), 650)
+
+    def test_custom_exact_token_counter_reports_exact_mode(self) -> None:
+        default_res = ContextAssembler().assemble(
+            system_prompt="rules",
+            user_prompt="hello",
+            num_ctx=512,
+            max_tokens=128,
+        )
+        self.assertEqual(default_res.token_counting_mode, "heuristic-conservative")
+        self.assertEqual(default_res.to_dict()["token_counting_mode"], "heuristic-conservative")
+
+        exact_res = ContextAssembler(token_counter=lambda s: max(1, len(s.split()))).assemble(
+            system_prompt="rules",
+            user_prompt="hello world",
+            num_ctx=512,
+            max_tokens=128,
+        )
+        self.assertEqual(exact_res.token_counting_mode, "exact-counter")
+        self.assertEqual(exact_res.to_dict()["token_counting_mode"], "exact-counter")
+
     def test_assembler_preserves_system_and_user_while_dropping_oldest_history(self) -> None:
         assembler = ContextAssembler()
         history = [

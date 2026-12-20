@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from local_ai_router.exceptions import RouterError
+from local_ai_router.paths import get_cache_root
 
 DEFAULT_MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[3] / ".cache" / "models"
+DEFAULT_CACHE_DIR = get_cache_root() / "models"
 
 
 def l2_normalize(vector: Sequence[float]) -> list[float]:

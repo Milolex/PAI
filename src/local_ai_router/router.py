@@ -160,16 +160,8 @@ class AIRouter:
     ) -> RouteProvider:
         providers_cfg = None
         if provider_name is None:
-            cfg_target = (
-                Path(providers_config_path)
-                if providers_config_path is not None
-                else DEFAULT_PROVIDERS_CONFIG_PATH
-            )
-            if providers_config_path is not None or cfg_target.is_file():
-                providers_cfg = load_providers_config(cfg_target)
-                selected = providers_cfg.default_provider
-            else:
-                selected = "dry-run"
+            providers_cfg = load_providers_config(providers_config_path)
+            selected = providers_cfg.default_provider
         else:
             selected = provider_name.strip().lower()
 
@@ -244,11 +236,7 @@ class AIRouter:
         if not enable_memory:
             return None
 
-        cfg_path = Path(memory_config_path) if memory_config_path is not None else DEFAULT_MEMORY_CONFIG_PATH
-        if not cfg_path.is_file():
-            return None
-
-        mem_cfg = load_memory_config(cfg_path, vault_dir_override=memory_dir)
+        mem_cfg = load_memory_config(memory_config_path, vault_dir_override=memory_dir)
         self._memory_config = mem_cfg
         if not mem_cfg.enabled:
             return None
