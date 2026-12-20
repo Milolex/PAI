@@ -1,4 +1,4 @@
-"""PAI Local AI Router: 100% local hybrid router (heuristics + ONNX embeddings + active learning)."""
+"""PAI Local AI Router: 100% local hybrid router, Obsidian memory vault, and native Ollama."""
 
 from local_ai_router.analyzers import (
     ContextAnalyzer,
@@ -11,7 +11,7 @@ from local_ai_router.analyzers import (
     load_semantic_config,
 )
 from local_ai_router.config import RouterConfig, load_config
-from local_ai_router.exceptions import ConfigError, InvalidInputError, RouterError
+from local_ai_router.exceptions import ConfigError, InvalidInputError, ProviderError, RouterError
 from local_ai_router.learning import (
     LearningStore,
     LearnOutcome,
@@ -19,20 +19,49 @@ from local_ai_router.learning import (
     ReviewQueue,
     parse_priority_alias,
 )
+from local_ai_router.memory import (
+    MemoryConfig,
+    MemoryHit,
+    MemoryRetrievalResult,
+    MemoryStore,
+    RememberResult,
+    RollingSummaryConfig,
+    SQLiteMemoryStore,
+    SessionMemory,
+    SyncStats,
+    load_memory_config,
+)
 from local_ai_router.models import (
+    ChatMessage,
     ClassificationResult,
     Priority,
+    ProviderResponse,
     RouteTarget,
     RoutingDecision,
     Signal,
+)
+from local_ai_router.providers import (
+    AssembledContext,
+    ContextAssembler,
+    LocalDryRunProvider,
+    OllamaConfig,
+    OllamaProvider,
+    OllamaTierConfig,
+    ProvidersConfig,
+    RouteProvider,
+    estimate_tokens_conservative,
+    load_providers_config,
 )
 from local_ai_router.router import AIRouter
 
 __all__ = [
     "AIRouter",
+    "AssembledContext",
+    "ChatMessage",
     "ClassificationResult",
     "ConfigError",
     "ContextAnalyzer",
+    "ContextAssembler",
     "EmbeddingBackend",
     "FastEmbedBackend",
     "HeuristicAnalyzer",
@@ -40,19 +69,39 @@ __all__ = [
     "InvalidInputError",
     "LearnOutcome",
     "LearningStore",
+    "LocalDryRunProvider",
+    "MemoryConfig",
+    "MemoryHit",
+    "MemoryRetrievalResult",
+    "MemoryStore",
+    "OllamaConfig",
+    "OllamaProvider",
+    "OllamaTierConfig",
     "Priority",
+    "ProviderError",
+    "ProviderResponse",
+    "ProvidersConfig",
+    "RememberResult",
     "ReviewItem",
     "ReviewQueue",
+    "RollingSummaryConfig",
+    "RouteProvider",
     "RouteTarget",
     "RouterConfig",
     "RouterError",
     "RoutingDecision",
+    "SQLiteMemoryStore",
     "SemanticAnalyzer",
     "SemanticConfig",
+    "SessionMemory",
     "Signal",
+    "SyncStats",
+    "estimate_tokens_conservative",
     "load_config",
+    "load_memory_config",
+    "load_providers_config",
     "load_semantic_config",
     "parse_priority_alias",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.6.0"

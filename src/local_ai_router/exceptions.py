@@ -13,3 +13,7 @@ class ConfigError(RouterError):
 
 class InvalidInputError(RouterError):
     """Raised when input context is invalid or exceeds configured limits."""
+
+
+class ProviderError(RouterError):
+    """Raised when a route provider fails to connect, resolve a model, or generate a response."""

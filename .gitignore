@@ -14,8 +14,9 @@ build/
 # Local ONNX model cache, precomputed index, and active learning queue
 .cache/
 
-# User's private learned examples (kept local to avoid leaking personal prompts)
+# User's private learned examples and root personal Obsidian-style memory vault
 config/learned_examples.json
+/memory/
 
 # Secrets and environment variables
 .env

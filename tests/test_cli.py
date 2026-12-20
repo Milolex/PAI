@@ -83,6 +83,31 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("Configuration error", err.getvalue())
 
+    def test_private_mode_disables_memory_and_review_queue(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        code = main(["--mode", "heuristic", "--private", "--memory-stats"], stdout=out, stderr=err)
+        self.assertEqual(code, 0)
+        self.assertIn("Memory vault is disabled", out.getvalue())
+
+    def test_single_shot_returns_nonzero_when_tier_is_skipped(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        code = main(
+            [
+                "--mode",
+                "heuristic",
+                "--provider",
+                "ollama",
+                "--private",
+                "Compare PostgreSQL and MySQL and summarize pros and cons.",
+            ],
+            stdout=out,
+            stderr=err,
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("not enabled yet", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

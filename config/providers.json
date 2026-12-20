@@ -1,0 +1,54 @@
+{
+  "version": "1.0",
+  "default_provider": "dry-run",
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434",
+    "allow_remote_host": false,
+    "single_resident_model": true,
+    "timeout_seconds": 90,
+    "default_keep_alive": "2m",
+    "max_history_turns": 6,
+    "tiers": {
+      "LOW PRIORITY": {
+        "enabled": true,
+        "model": "qwen2.5:3b",
+        "fallback_models": [
+          "qwen2.5:1.5b",
+          "qwen2.5:0.5b"
+        ],
+        "keep_alive": "3m",
+        "temperature": 0.45,
+        "num_ctx": 3072,
+        "max_tokens": 512,
+        "system_prompt": "You are PAI (Personal Artificial Intelligence), a direct, natural, and helpful local assistant. Always reply in the same language and tone the user needs (casual, friendly, or technical, in Spanish or English). Follow the conversation history carefully. Never add robotic closing phrases like 'How else can I help you?' inside drafted messages. Never invent facts not given by the user."
+      },
+      "MEDIUM PRIORITY": {
+        "enabled": false,
+        "model": "qwen2.5-coder:3b",
+        "fallback_models": [
+          "qwen2.5:3b",
+          "qwen2.5:1.5b"
+        ],
+        "keep_alive": "2m",
+        "temperature": 0.3,
+        "num_ctx": 4096,
+        "max_tokens": 1024,
+        "system_prompt": "You are PAI, a local software engineering assistant. Reply in the same language as the user. Provide clear, well-structured answers with clean code examples when helpful. Never fabricate APIs or facts."
+      },
+      "HIGH PRIORITY": {
+        "enabled": false,
+        "model": "qwen2.5-coder:7b",
+        "fallback_models": [
+          "qwen2.5:7b",
+          "qwen2.5-coder:3b",
+          "qwen2.5:3b"
+        ],
+        "keep_alive": "90s",
+        "temperature": 0.25,
+        "num_ctx": 4096,
+        "max_tokens": 2048,
+        "system_prompt": "You are PAI, a senior local software architect and reasoning assistant. Reply in the same language as the user. Think rigorously step by step, highlight trade-offs and edge cases, and clearly state assumptions instead of guessing."
+      }
+    }
+  }
+}

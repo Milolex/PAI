@@ -33,6 +33,10 @@ class HybridAnalyzer(ContextAnalyzer):
     def name(self) -> str:
         return f"local-hybrid ({self._heuristic.name} + {self._semantic.name})"
 
+    @property
+    def embedding_backend(self):
+        return self._semantic.embedding_backend
+
     def warmup(self) -> None:
         """Preload semantic index and ONNX session."""
         self._semantic.warmup()
