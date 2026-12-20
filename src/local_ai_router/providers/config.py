@@ -87,6 +87,11 @@ def _parse_tier(raw: Any, priority: Priority, default_keep_alive: str) -> Ollama
     max_tokens = data.get("max_tokens", 512)
     if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 16:
         raise ConfigError(f"'ollama.tiers.{priority.value}.max_tokens' must be an integer >= 16.")
+    if num_ctx - max_tokens < 96:
+        raise ConfigError(
+            f"'ollama.tiers.{priority.value}.num_ctx' ({num_ctx}) must exceed "
+            f"'max_tokens' ({max_tokens}) by at least 96 tokens."
+        )
 
     system_prompt = _require_str(data, "system_prompt")
 

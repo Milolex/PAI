@@ -12,6 +12,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from local_ai_router.exceptions import ConfigError
 from local_ai_router.models import ChatMessage, Priority
 from local_ai_router.providers.config import (
     DEFAULT_PROVIDERS_CONFIG_PATH,
@@ -106,7 +107,56 @@ class TestContextAssemblerAndTokenEstimator(unittest.TestCase):
         self.assertIn("5M concurrent users", result.messages[-1]["content"])
         self.assertEqual(result.messages[-1]["content"].count("<personal_memory>"), 1)
         self.assertEqual(result.messages[-1]["content"].count("</personal_memory>"), 1)
-        self.assertLessEqual(result.estimated_input_tokens, result.input_budget + 16)
+        self.assertLessEqual(result.estimated_input_tokens, result.input_budget)
+        self.assertLessEqual(result.estimated_input_tokens + result.max_tokens, result.num_ctx)
+
+    def test_assembler_rejects_oversized_system_and_impossible_windows(self) -> None:
+        assembler = ContextAssembler()
+        with self.assertRaises(ConfigError):
+            assembler.assemble(
+                system_prompt="IMMUTABLE " * 1500,
+                user_prompt="hello",
+                num_ctx=512,
+                max_tokens=200,
+            )
+        with self.assertRaises(ConfigError):
+            assembler.assemble(
+                system_prompt="rules",
+                user_prompt="hello",
+                num_ctx=128,
+                max_tokens=128,
+            )
+
+    def test_assembler_strictly_caps_near_limit_memory_and_normalizes_history_roles(self) -> None:
+        assembler = ContextAssembler()
+        tight = assembler.assemble(
+            system_prompt="rules",
+            user_prompt="question",
+            memory_context="note " * 3000,
+            num_ctx=512,
+            max_tokens=200,
+        )
+        self.assertLessEqual(tight.estimated_input_tokens + tight.max_tokens, tight.num_ctx)
+        self.assertLessEqual(tight.estimated_input_tokens, tight.input_budget)
+
+        # Consecutive same-role messages in arbitrary history must normalize to strict alternation
+        messy_history = [
+            ChatMessage(role="user", content="first part"),
+            ChatMessage(role="user", content="second part"),
+            ChatMessage(role="assistant", content="assistant reply"),
+            ChatMessage(role="user", content="dangling unanswered turn"),
+        ]
+        res = assembler.assemble(
+            system_prompt="rules",
+            user_prompt="now",
+            num_ctx=4096,
+            max_tokens=100,
+            history=messy_history,
+        )
+        roles = [m["role"] for m in res.messages[1:]]
+        self.assertEqual(roles, ["user", "assistant", "user"])
+        self.assertIn("first part", res.messages[1]["content"])
+        self.assertIn("second part", res.messages[1]["content"])
 
     def test_single_resident_model_policy_avoids_loading_second_model_for_summary(self) -> None:
         chat_models_called: list[str] = []

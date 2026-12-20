@@ -55,7 +55,7 @@ PAI/
 │   ├── learning.py                        # LearningStore & ReviewQueue (atomic persistence)
 │   ├── models.py                          # Immutable dataclasses & Priority enum
 │   └── router.py                          # AIRouter orchestrator (with follow-up routing context)
-├── tests/                                 # 77 unit & integration tests (offline, mocked HTTP/embeddings)
+├── tests/                                 # 79 unit & integration tests (offline, mocked HTTP/embeddings)
 ├── LICENSE
 ├── main.py
 └── pyproject.toml
@@ -135,7 +135,7 @@ ollama pull qwen2.5:3b
 ## Testing & Regression Suite
 
 ```bash
-# Unit & integration test suite (77 tests, offline, zero ResourceWarnings)
+# Unit & integration test suite (79 tests, offline, zero ResourceWarnings)
 .venv/bin/python -W error::ResourceWarning -m unittest discover -s tests -v
 
 # Reproducible base-only regression suite (ignores local learned_examples.json)

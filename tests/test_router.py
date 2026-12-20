@@ -85,6 +85,10 @@ class TestAIRouter(unittest.TestCase):
         self.assertFalse(simple_tr.classification.metrics.get("followup_context_used", False))
         self.assertEqual(simple_tr.priority, Priority.LOW)
 
+        short_title = router.route("Dame un título de 3 palabras para esto", history=history)
+        self.assertFalse(short_title.classification.metrics.get("followup_context_used", False))
+        self.assertEqual(short_title.priority, Priority.LOW)
+
 
 if __name__ == "__main__":
     unittest.main()

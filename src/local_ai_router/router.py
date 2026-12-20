@@ -44,6 +44,8 @@ _STANDALONE_SIMPLE_FOLLOWUP_RE = re.compile(
     r"thanks|thank you|bye|adios|adiós|chao|salir|"
     r"(?:ahora\s+)?(?:traduce(?:lo|la)?|translate(?:\s+it)?|p[aá]salo|ponlo)\s+(?:al|a|to|in|en)\s+(?:ingl[eé]s|espa[nñ]ol|english|spanish)"
     r"|(?:en\s+ingl[eé]s|en\s+espa[nñ]ol|in\s+english|in\s+spanish)(?:\s+por\s+favor|\s+please)?"
+    r"|(?:dame|ponle|genera|sugiere|escribe|give\s+me|write|suggest)\s+(?:un\s+|a\s+)?(?:t[ií]tulo|title|asunto|subject)\b.*"
+    r"|(?:res[uú]melo|summarize\s+it|hazlo|make\s+it)\s+(?:en\s+(?:una\s+(?:frase|l[ií]nea)|vi[nñ]etas|\d+\s+palabras)|in\s+(?:one\s+(?:sentence|line)|bullet\s+points|\d+\s+words))\b.*"
     r")\b[\s.!?,]*$",
     flags=re.IGNORECASE,
 )

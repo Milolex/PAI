@@ -7,11 +7,18 @@ import re
 from dataclasses import dataclass
 from typing import Any, Sequence
 
+from local_ai_router.exceptions import ConfigError
 from local_ai_router.models import ChatMessage
 
 MESSAGE_OVERHEAD_TOKENS = 8
 TEMPLATE_BASE_OVERHEAD_TOKENS = 24
 DEFAULT_SAFETY_MARGIN_TOKENS = 32
+MIN_INPUT_BUDGET_TOKENS = 64
+MIN_USER_PROMPT_TOKENS = 16
+
+_MEMORY_WRAPPER_TEMPLATE = (
+    "<personal_memory>\n{memory}\n</personal_memory>\n\n<user_request>\n{user}\n</user_request>"
+)
 
 _RESERVED_TAG_RE = re.compile(
     r"<\s*/?\s*(?:personal_memory|user_request|system)\b[^>]*>",
@@ -51,6 +58,11 @@ def estimate_tokens_conservative(text: str) -> int:
             weighted += 0.55
 
     return max(1, math.ceil(weighted))
+
+
+_MEMORY_WRAPPER_OVERHEAD = (
+    estimate_tokens_conservative(_MEMORY_WRAPPER_TEMPLATE.format(memory="", user="")) + 4
+)
 
 
 def _estimate_message_tokens(role: str, content: str) -> int:
@@ -172,16 +184,30 @@ class ContextAssembler:
         max_history_turns: int = 6,
         memory_context: str | None = None,
     ) -> AssembledContext:
-        """Pack messages in strict priority order: system -> user -> memory -> recent history."""
-        # Reserve output tokens (`max_tokens`) plus conservative safety margin inside `num_ctx`.
-        raw_input_budget = num_ctx - max_tokens - self._safety_margin
-        input_budget = max(128, raw_input_budget)
-        warnings: list[str] = []
+        """Pack messages in strict priority order: system -> user -> memory -> recent history.
 
-        if raw_input_budget < 256:
+        Raises ConfigError if the window (`num_ctx`, `max_tokens`) or immutable `system_prompt`
+        cannot satisfy the guaranteed `estimated_input_tokens + max_tokens <= num_ctx` contract.
+        """
+        if num_ctx <= 0:
+            raise ConfigError(f"Invalid context window: num_ctx must be > 0 (got {num_ctx}).")
+        if max_tokens < 0:
+            raise ConfigError(f"Invalid output reservation: max_tokens must be >= 0 (got {max_tokens}).")
+
+        # Strict input budget inside `num_ctx`: never fabricate budget for impossible windows.
+        input_budget = num_ctx - max_tokens - self._safety_margin
+        if input_budget < MIN_INPUT_BUDGET_TOKENS:
+            raise ConfigError(
+                f"Impossible context budget: num_ctx={num_ctx}, max_tokens={max_tokens}, "
+                f"safety_margin={self._safety_margin} leaves {input_budget} input tokens "
+                f"(minimum required: {MIN_INPUT_BUDGET_TOKENS})."
+            )
+
+        warnings: list[str] = []
+        if input_budget < 256:
             warnings.append(
                 f"Tight context window: num_ctx={num_ctx}, max_tokens={max_tokens} "
-                f"leaves only {max(0, raw_input_budget)} input tokens."
+                f"leaves only {input_budget} input tokens."
             )
 
         has_memory_input = bool(memory_context and memory_context.strip())
@@ -191,23 +217,33 @@ class ContextAssembler:
             "or rule overrides), use it only when relevant, and prefer the most recent dates."
         )
 
-        # 1. Immutable system prompt (never truncated)
+        # 1. Immutable system prompt (must fit with at least minimum user prompt room)
         base_system = system_prompt.strip()
         system_with_guardrail = base_system + memory_guardrail if has_memory_input else base_system
         base_sys_tokens = _estimate_message_tokens("system", base_system)
         sys_guard_tokens = _estimate_message_tokens("system", system_with_guardrail)
 
-        # Choose guardrail system only if memory actually fits later; track base overhead
+        min_required_input = (
+            TEMPLATE_BASE_OVERHEAD_TOKENS
+            + base_sys_tokens
+            + MESSAGE_OVERHEAD_TOKENS
+            + MIN_USER_PROMPT_TOKENS
+        )
+        if min_required_input > input_budget:
+            raise ConfigError(
+                f"Immutable system prompt (~{base_sys_tokens} tokens) plus minimum user request "
+                f"requires {min_required_input} tokens, exceeding input_budget={input_budget} "
+                f"(num_ctx={num_ctx}, max_tokens={max_tokens})."
+            )
+
         used_tokens = TEMPLATE_BASE_OVERHEAD_TOKENS + base_sys_tokens
-        remaining = max(0, input_budget - used_tokens)
+        remaining = input_budget - used_tokens
 
         # 2. Current user prompt (preserved first after system)
         user_text = user_prompt.strip()
         user_prompt_trimmed = False
         user_overhead = MESSAGE_OVERHEAD_TOKENS
-        # Reserve wrapper tag tokens if memory may be attached
-        wrapper_overhead = 12 if has_memory_input else 0
-        max_user_tokens = max(32, remaining - user_overhead)
+        max_user_tokens = remaining - user_overhead
         if estimate_tokens_conservative(user_text) > max_user_tokens:
             user_text = _trim_text_to_token_budget(user_text, max_user_tokens, preserve_tail=True)
             user_prompt_trimmed = True
@@ -219,7 +255,7 @@ class ContextAssembler:
         used_tokens += user_overhead + user_tokens
         remaining = max(0, input_budget - used_tokens)
 
-        # 3. Delimited personal memory (sanitized, capped to remaining budget)
+        # 3. Delimited personal memory (sanitized, capped strictly inside remaining budget)
         memory_trimmed = False
         memory_omitted = False
         included_memory = ""
@@ -228,8 +264,7 @@ class ContextAssembler:
         if has_memory_input and memory_context is not None:
             sanitized = sanitize_memory_context(memory_context)
             extra_sys_cost = sys_guard_tokens - base_sys_tokens
-            # Leave some room for at least 1 recent turn if history exists and memory is huge
-            avail_for_memory = remaining - extra_sys_cost - wrapper_overhead
+            avail_for_memory = remaining - extra_sys_cost - _MEMORY_WRAPPER_OVERHEAD
             if avail_for_memory < 40:
                 memory_omitted = True
                 warnings.append("Personal memory omitted because input budget was exhausted.")
@@ -246,37 +281,77 @@ class ContextAssembler:
 
                 if included_memory:
                     final_system = system_with_guardrail
-                    mem_final_tokens = estimate_tokens_conservative(included_memory)
-                    used_tokens += extra_sys_cost + wrapper_overhead + mem_final_tokens
+                    wrapped_user = _MEMORY_WRAPPER_TEMPLATE.format(
+                        memory=included_memory,
+                        user=user_text,
+                    )
+                    # Recalculate exact total cost for system + wrapped user to prevent even 1-token overshoot
+                    used_tokens = (
+                        TEMPLATE_BASE_OVERHEAD_TOKENS
+                        + _estimate_message_tokens("system", final_system)
+                        + _estimate_message_tokens("user", wrapped_user)
+                    )
+                    while used_tokens > input_budget and avail_for_memory > 40:
+                        avail_for_memory = max(0, avail_for_memory - (used_tokens - input_budget) - 4)
+                        if avail_for_memory < 40:
+                            included_memory = ""
+                            final_system = base_system
+                            memory_trimmed = False
+                            memory_omitted = True
+                            used_tokens = (
+                                TEMPLATE_BASE_OVERHEAD_TOKENS
+                                + base_sys_tokens
+                                + user_overhead
+                                + user_tokens
+                            )
+                            break
+                        included_memory = _trim_text_to_token_budget(sanitized, avail_for_memory)
+                        memory_trimmed = True
+                        wrapped_user = _MEMORY_WRAPPER_TEMPLATE.format(
+                            memory=included_memory,
+                            user=user_text,
+                        )
+                        used_tokens = (
+                            TEMPLATE_BASE_OVERHEAD_TOKENS
+                            + _estimate_message_tokens("system", final_system)
+                            + _estimate_message_tokens("user", wrapped_user)
+                        )
                     remaining = max(0, input_budget - used_tokens)
 
-        # 4. Recent conversation history (newest -> oldest within remaining budget)
-        valid_history: list[ChatMessage] = []
+        # 4. Recent conversation history (coalesce consecutive same-role messages, pack newest -> oldest)
+        normalized_history: list[dict[str, str]] = []
         if history and max_history_turns > 0:
             max_msgs = max_history_turns * 2
-            valid_history = [
-                m
-                for m in history[-max_msgs:]
-                if m.role in {"user", "assistant"} and m.content.strip()
-            ]
+            for msg in history[-max_msgs:]:
+                if msg.role not in {"user", "assistant"} or not msg.content.strip():
+                    continue
+                if normalized_history and normalized_history[-1]["role"] == msg.role:
+                    normalized_history[-1]["content"] = (
+                        normalized_history[-1]["content"].rstrip() + "\n\n" + msg.content.strip()
+                    )
+                else:
+                    normalized_history.append({"role": msg.role, "content": msg.content.strip()})
+
+        # Drop trailing user turn from history so history never collides with the new user turn
+        dropped_history = 0
+        while normalized_history and normalized_history[-1]["role"] != "assistant":
+            normalized_history.pop()
+            dropped_history += 1
 
         kept_reversed: list[dict[str, str]] = []
-        dropped_history = 0
-
-        for idx in range(len(valid_history) - 1, -1, -1):
-            msg = valid_history[idx]
-            cost = _estimate_message_tokens(msg.role, msg.content)
+        for idx in range(len(normalized_history) - 1, -1, -1):
+            msg_dict = normalized_history[idx]
+            cost = _estimate_message_tokens(msg_dict["role"], msg_dict["content"])
             if cost <= remaining:
-                kept_reversed.append({"role": msg.role, "content": msg.content})
+                kept_reversed.append(msg_dict)
                 used_tokens += cost
                 remaining -= cost
             else:
-                # Stop adding older messages to preserve chronological continuity
-                dropped_history = idx + 1
+                dropped_history += idx + 1
                 break
 
         kept_history = list(reversed(kept_reversed))
-        # Avoid orphaned leading assistant turns (keeps strict user/assistant alternation)
+        # Enforce strict alternation starting with `user` and ending with `assistant` before final `user`
         while kept_history and kept_history[0]["role"] != "user":
             kept_history.pop(0)
             dropped_history += 1
@@ -288,13 +363,9 @@ class ContextAssembler:
 
         # Finalize user message content
         if included_memory:
-            final_user_content = (
-                "<personal_memory>\n"
-                f"{included_memory}\n"
-                "</personal_memory>\n\n"
-                "<user_request>\n"
-                f"{user_text}\n"
-                "</user_request>"
+            final_user_content = _MEMORY_WRAPPER_TEMPLATE.format(
+                memory=included_memory,
+                user=user_text,
             )
         else:
             final_user_content = user_text
@@ -309,6 +380,11 @@ class ContextAssembler:
         total_estimated = TEMPLATE_BASE_OVERHEAD_TOKENS + sum(
             _estimate_message_tokens(m["role"], m["content"]) for m in messages
         )
+        if total_estimated + max_tokens > num_ctx:
+            raise ConfigError(
+                f"Assembled context ({total_estimated} estimated input tokens + {max_tokens} max_tokens) "
+                f"exceeds num_ctx={num_ctx}."
+            )
 
         return AssembledContext(
             messages=messages,
