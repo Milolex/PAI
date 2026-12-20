@@ -9,8 +9,9 @@ from typing import Any
 
 from local_ai_router.exceptions import ConfigError
 from local_ai_router.models import Priority, RouteTarget
+from local_ai_router.paths import get_default_config_path, load_default_json_resource
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "rules.json"
+DEFAULT_CONFIG_PATH = get_default_config_path("rules.json")
 
 
 @dataclass(frozen=True)
@@ -176,8 +177,12 @@ def load_config_from_dict(raw: dict[str, Any], source_path: str = "<in-memory>")
 
 
 def load_config(path: str | Path | None = None) -> RouterConfig:
-    """Load and validate JSON router configuration from disk."""
-    config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+    """Load and validate JSON router configuration from disk or packaged defaults."""
+    if path is None:
+        raw, source = load_default_json_resource("rules.json")
+        return load_config_from_dict(raw, source_path=source)
+
+    config_path = Path(path)
     if not config_path.is_file():
         raise ConfigError(f"Configuration file not found: {config_path}")
 

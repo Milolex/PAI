@@ -10,9 +10,16 @@ from typing import Any
 
 from local_ai_router.exceptions import ConfigError
 from local_ai_router.models import Priority
+from local_ai_router.paths import (
+    find_repo_root,
+    get_cache_root,
+    get_data_root,
+    get_default_config_path,
+    load_default_json_resource,
+)
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_MEMORY_CONFIG_PATH = REPO_ROOT / "config" / "memory.json"
+REPO_ROOT = find_repo_root() or get_data_root()
+DEFAULT_MEMORY_CONFIG_PATH = get_default_config_path("memory.json")
 
 
 @dataclass(frozen=True)
@@ -149,27 +156,38 @@ def load_memory_config(
     *,
     vault_dir_override: str | Path | None = None,
 ) -> MemoryConfig:
-    """Load and validate `config/memory.json` from disk with optional vault_dir override."""
-    target = Path(path) if path is not None else DEFAULT_MEMORY_CONFIG_PATH
-    if not target.is_file():
-        raise ConfigError(f"Memory configuration file not found: {target}")
-    try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ConfigError(f"Invalid JSON in '{target}': {exc}") from exc
-    except OSError as exc:
-        raise ConfigError(f"Failed to read '{target}': {exc}") from exc
+    """Load and validate `memory.json` from disk or packaged defaults with optional vault_dir override."""
+    if path is None:
+        raw, source_path = load_default_json_resource("memory.json")
+    else:
+        target = Path(path)
+        if not target.is_file():
+            raise ConfigError(f"Memory configuration file not found: {target}")
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"Invalid JSON in '{target}': {exc}") from exc
+        except OSError as exc:
+            raise ConfigError(f"Failed to read '{target}': {exc}") from exc
+        source_path = str(target)
 
+    base_root = find_repo_root() or get_data_root()
     raw = dict(raw)
     if vault_dir_override is not None:
         raw["vault_dir"] = str(vault_dir_override)
 
-    default_repo_vault = (REPO_ROOT / "memory").resolve()
-    configured_vault = _resolve_path(str(raw.get("vault_dir", "memory")).strip(), REPO_ROOT)
-    if configured_vault != default_repo_vault:
-        base_db = _resolve_path(str(raw.get("index_db_path", ".cache/memory_index.db")).strip(), REPO_ROOT)
+    # When running from an installed wheel outside a repo, keep default `.cache/...` inside user cache root
+    if find_repo_root() is None:
+        raw_db = str(raw.get("index_db_path", ".cache/memory_index.db")).strip()
+        if raw_db.startswith(".cache/"):
+            raw["index_db_path"] = str(get_cache_root() / raw_db[len(".cache/") :])
+
+    default_vault = (base_root / "memory").resolve()
+    configured_vault = _resolve_path(str(raw.get("vault_dir", "memory")).strip(), base_root)
+    if configured_vault != default_vault:
+        base_db = _resolve_path(str(raw.get("index_db_path", ".cache/memory_index.db")).strip(), base_root)
         vault_hash = hashlib.sha256(str(configured_vault).encode("utf-8")).hexdigest()[:12]
         if not base_db.stem.endswith(f"_{vault_hash}"):
             raw["index_db_path"] = str(base_db.with_name(f"{base_db.stem}_{vault_hash}{base_db.suffix}"))
 
-    return load_memory_config_from_dict(raw, base_dir=REPO_ROOT, source_path=str(target))
+    return load_memory_config_from_dict(raw, base_dir=base_root, source_path=source_path)

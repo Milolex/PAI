@@ -12,6 +12,7 @@ from local_ai_router.providers.config import (
 from local_ai_router.providers.context import (
     AssembledContext,
     ContextAssembler,
+    TokenCounter,
     estimate_tokens_conservative,
     sanitize_memory_context,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "ProvidersConfig",
     "RouteProvider",
     "TokenCallback",
+    "TokenCounter",
     "estimate_tokens_conservative",
     "load_providers_config",
     "load_providers_config_from_dict",

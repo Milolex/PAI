@@ -1,4 +1,4 @@
-# PAI — Local AI Router (`v0.6.0`)
+# PAI — Local AI Router (`v0.6.1`)
 
 [![CI](https://github.com/Milolex/PAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Milolex/PAI/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -6,7 +6,7 @@
 
 > Building a 100% local, private, open-source Personal Artificial Intelligence (PAI), designed to evolve and learn alongside its user.
 
-This repository implements the **local routing, personal memory vault, and Ollama execution core of PAI (`v0.6.0`)**: a lightweight, offline-first AI router and assistant engine that classifies English or Spanish context into `LOW PRIORITY`, `MEDIUM PRIORITY`, or `HIGH PRIORITY` in **~12–20 ms on a standard home CPU**, retrieves relevant Obsidian-style Markdown notes via SQLite FTS5 + shared ONNX embeddings, enforces a unified `num_ctx` token budget via `ContextAssembler`, and executes local LLMs through native Ollama — with no PyTorch and no cloud APIs.
+This repository implements the **local routing, personal memory vault, and Ollama execution core of PAI (`v0.6.1`)**: a lightweight, offline-first AI router and assistant engine that classifies English or Spanish context into `LOW PRIORITY`, `MEDIUM PRIORITY`, or `HIGH PRIORITY` in **~12–20 ms on a standard home CPU**, retrieves relevant Obsidian-style Markdown notes via SQLite FTS5 + shared ONNX embeddings, enforces a unified `num_ctx` token budget via `ContextAssembler`, and executes local LLMs through native Ollama — with no PyTorch and no cloud APIs.
 
 ---
 
@@ -47,6 +47,7 @@ PAI/
 ├── memory.example/                        # Tracked Markdown templates for Obsidian-style vault
 ├── src/local_ai_router/
 │   ├── analyzers/                         # base, embeddings, heuristic, semantic, hybrid
+│   ├── defaults/                          # Packaged default JSON configs loaded via importlib.resources
 │   ├── memory/                            # base, config, markdown, models, session, sqlite_store
 │   ├── providers/                         # base, config, context (ContextAssembler), ollama
 │   ├── cli.py                             # CLI + interactive console (REPL)
@@ -54,8 +55,9 @@ PAI/
 │   ├── exceptions.py                      # Domain exceptions
 │   ├── learning.py                        # LearningStore & ReviewQueue (atomic persistence)
 │   ├── models.py                          # Immutable dataclasses & Priority enum
+│   ├── paths.py                           # Checkout vs. installed wheel resource & user-data paths
 │   └── router.py                          # AIRouter orchestrator (with follow-up routing context)
-├── tests/                                 # 79 unit & integration tests (offline, mocked HTTP/embeddings)
+├── tests/                                 # 83 unit & integration tests (offline, mocked HTTP/embeddings)
 ├── LICENSE
 ├── main.py
 └── pyproject.toml
@@ -135,7 +137,7 @@ ollama pull qwen2.5:3b
 ## Testing & Regression Suite
 
 ```bash
-# Unit & integration test suite (79 tests, offline, zero ResourceWarnings)
+# Unit & integration test suite (83 tests, offline, zero ResourceWarnings)
 .venv/bin/python -W error::ResourceWarning -m unittest discover -s tests -v
 
 # Reproducible base-only regression suite (ignores local learned_examples.json)
@@ -157,7 +159,7 @@ ollama pull qwen2.5:3b
 - **RAG paraphrase & cross-language recall:** Hybrid search (`MiniLM + FTS5`) achieved `81.8%` Recall@3 with `0%` false positives on irrelevant prompts, but cross-language paraphrases scoring near `0.32–0.42` can be filtered by the `0.42` relevance gate.
 - **`single_resident_model` policy scope:** This setting is a per-provider local summary-selection policy (reusing the provider instance's last loaded model or falling back to extractive summaries on `>= 7B` models); it does not monitor global Ollama memory residency across external processes or multiple PAI instances.
 - **Live tier & server coverage:** `MEDIUM`, `HIGH` (`7B`), and `config/providers.16gb-server.example.json` are schema- and mock-validated, but have not yet been benchmarked live on target 16 GB server hardware.
-- **Token estimation bounds:** `estimate_tokens_conservative()` covered `20/20` retrospective Ollama samples (`1.13×–1.87×` actual tokens), trading some usable window for safety; it is a heuristic bound rather than an exact model tokenizer count.
+- **Token estimation contract:** `estimate_tokens_conservative()` models prose, single-digit BPE tokenization (`1.0 tok/char`), mixed-case/low-vowel identifiers, UUIDs/hex, JSON, and Unicode (`token_counting_mode: "heuristic-conservative"`). It is a conservative heuristic upper bound rather than an exact per-model tokenizer count; inject a model-specific `token_counter` into `ContextAssembler` (`token_counting_mode: "exact-counter"`) when exact counting is required.
 
 ---
 

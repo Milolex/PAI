@@ -11,8 +11,9 @@ from urllib.parse import urlparse
 
 from local_ai_router.exceptions import ConfigError
 from local_ai_router.models import Priority
+from local_ai_router.paths import get_default_config_path, load_default_json_resource
 
-DEFAULT_PROVIDERS_CONFIG_PATH = Path(__file__).resolve().parents[3] / "config" / "providers.json"
+DEFAULT_PROVIDERS_CONFIG_PATH = get_default_config_path("providers.json")
 
 
 @dataclass(frozen=True)
@@ -178,8 +179,12 @@ def load_providers_config_from_dict(
 
 
 def load_providers_config(path: str | Path | None = None) -> ProvidersConfig:
-    """Load and validate `config/providers.json` from disk."""
-    target = Path(path) if path is not None else DEFAULT_PROVIDERS_CONFIG_PATH
+    """Load and validate `providers.json` from disk or packaged defaults."""
+    if path is None:
+        raw, source = load_default_json_resource("providers.json")
+        return load_providers_config_from_dict(raw, source_path=source)
+
+    target = Path(path)
     if not target.is_file():
         raise ConfigError(f"Providers configuration file not found: {target}")
     try:
